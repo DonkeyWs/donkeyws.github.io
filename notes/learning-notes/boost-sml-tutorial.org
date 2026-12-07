@@ -1,0 +1,710 @@
+#+title: Boost.SML 状态机实战与实现原理剖析
+#+date: 2026/12/02
+#+author: Donkey <anjingyu_ws@foxmail.com>
+
+* 楔子(Prologue)
+
+=boost::ext::sml=（后文简称 =SML=）是 Kris Jusiak 写的一个「单头文件、零依赖、C++14」的状态机库，
+它把 UML 状态机的语义用一套极简的运算符 DSL 表达出来：
+
+:src_state + event[guard] / action = dst_state
+
+表面上看它和 =boost.msm= 的 eUML 很像，但背后实现完全不同：它不用 Boost，不用宏，全部靠
+现代 C++ 的模板元编程把一张「转换表」在编译期编译成一个 =std::variant= 状态机。
+
+本文基于 [[https://boost-ext.github.io/sml/index.html][官方文档]] 与 [[https://github.com/boost-ext/sml][源码]]，分四个层次：
+
+1. 用法篇：从 Hello World 到复杂状态机（定时、层级、父子状态、正交区域）。
+2. 原理篇：深入剖析它如何靠运算符重载 + 类型推导 + =std::variant= 实现。
+3. 嵌入式篇：如何在 =Zephyr / ESP-IDF= 这种裸机/RTOS 环境里用起来。
+4. 自研篇：把吸收的设计思想落地成一个迷你状态机库骨架。
+
+** 用法篇(Usage)
+
+*** 引入与最小骨架
+
+=SML= 是 header-only，直接把 =boost/sml.hpp= 放进工程即可。
+
+#+begin_src cpp :name sml-include
+  #include <boost/sml.hpp>
+  namespace sml = boost::sml;
+
+  // 一个事件就是一个独特类型
+  struct button_press {};
+  struct button_release {};
+
+  // 一个状态机由一个「配置类」描述，它的 operator() 返回一张转换表
+  struct light_ctrl {
+    auto operator()() const {
+      using namespace sml;
+      // 状态：要么用 sml::state<class idle>，要么用字符串字面量 "idle"_s（Clang/GCC 扩展）
+      auto idle    = state<class idle>;
+      auto running = state<class running>;
+
+      return make_transition_table(
+        // *idle 表示「初始状态」
+        *idle + event<button_press> / [] { /* 开灯 */ } = running
+        , running + event<button_release> / [] { /* 关灯 */ } = idle
+      );
+    }
+  };
+
+  int main() {
+    sml::sm<light_ctrl> sm;           // 构造即进入初始状态 idle
+    sm.process_event(button_press{});  // 进入 running
+    assert(sm.is(sml::state<class running>));
+    sm.process_event(button_release{});
+    assert(sm.is(sml::state<class idle>));
+  }
+#+end_src
+
+要点：
+
+- 配置类本身不持有运行期数据，它只是「生成一张转换表」。
+- =sm<Config>= 才是运行期实例，内部用 =std::variant= 持有「当前状态」。
+- =sm.process_event(E{})= 是唯一的事件入口，返回 =bool= 表示该事件是否被处理。
+
+*** 转换表 DSL 的全部语法
+
+=SML= 提供「后缀（postfix）」和「前缀（prefix）」两种写法，语义完全等价。
+
+| 表达式 | 含义 |
+|--------|------|
+| *"s"_s + event<e> / a = "d"_s | 普通外部转换：s --e[a]--> d，先执行 a，进入 d |
+| "s"_s + event<e>[g] / a = "d"_s | 带守卫 g（返回 bool）的转换 |
+| "s"_s + event<e>[g] | 内部转换：状态不变，但执行 g（注意没有 = / action） |
+| "s"_s / a = "d"_s | 匿名转换（无需事件），比如初始进入时直接跳 |
+| "s"_s / a = "s"_s | 自转换：会先 on_exit 再 on_entry |
+| "s"_s + event<e> = X | 终止状态，之后所有事件都被丢弃 |
+| "s"_s(H) | 历史初始状态：再次进入时恢复到上次离开时的子状态 |
+
+完整语义：
+
+:src + event[guard] / action = dst
+:  1. 执行 guard（bool）
+:  2. 若 guard 为真：执行 src 的 on_exit → 执行 action → 执行 dst 的 on_entry
+
+注意 on_entry / on_exit 是用 =sml::on_entry / sml::on_exit= 这两个「伪事件」写的：
+
+#+begin_src cpp
+  auto running = state<class running>;
+  // 状态的 entry / exit 行为
+  *"idle"_s + event<button_press> / [] { } = running,
+  running + on_entry / [] { printf("enter running\n"); },
+  running + on_exit  / [] { printf("leave running\n"); }
+#+end_src
+
+*** 守卫与动作（Guard / Action）的依赖注入
+
+=SML= 的精髓之一：守卫/动作想要什么依赖，就把它的 =operator()= 参数列表写出来，
+状态机会在运行期自动把「构造时传入的依赖」按类型匹配进去。
+
+#+begin_src cpp :name sml-deps
+  // 业务数据：一盏灯的亮度
+  struct Brightness { int value = 0; };
+
+  auto guard_bright_enough = [](const Brightness& b) { return b.value > 50; };
+  auto action_boost        = [](Brightness& b)        { b.value += 10; };
+
+  struct fsm {
+    auto operator()() const {
+      using namespace sml;
+      return make_transition_table(
+        *"idle"_s + event<button_press>[guard_bright_enough] / action_boost = "high"_s
+      );
+    }
+  };
+
+  Brightness br{10};
+  sml::sm<fsm> sm{br};           // 把 br 注入
+  sm.process_event(button_press{}); // guard 失败，状态不变
+
+  br.value = 80;
+  sm.process_event(button_press{}); // guard 成功，进入 high
+#+end_src
+
+参数形式规则：
+
+- =[](Dep&)= ：取依赖。
+- =[](const auto& event)= 或 =[](auto event, Dep&)= ：取当前事件，事件名用 =auto= 即可，SML 会推断。
+- 守卫必须返回 =bool=；动作不能有返回值。
+- 用 =sml::make_action<Deps...>(generic_lambda)= 解决「泛型 lambda 让依赖类型推不出来」的问题。
+
+*** 错误处理：unexpected_event 与 exception
+
+当当前状态没有任何转换能处理该事件时，SML 会派发一个「意外事件」类型 =sml::unexpected_event<E>=。
+可以为它单独建一条转换，常见做法是开一个「正交区域」专门处理：
+
+#+begin_src cpp
+  make_transition_table(
+    *"idle"_s + event<button_press> / [] { } = "running"_s
+    // 正交区域 #2：专门兜底
+    , *"err"_s + unexpected_event<other_event> / [] { printf("unexpected\n"); } = X
+  );
+#+end_src
+
+如果动作里抛异常，且没有用 =-fno-exceptions= 编译，可以用 =exception<T>= 兜住：
+
+#+begin_src cpp
+  , *"err"_s + exception<std::runtime_error> = X
+  ,  "err"_s + exception<> / [] { cleanup(); } = X   // catch(...)
+#+end_src
+
+*** 日志策略（嵌入式非常有用）
+
+只要实现一个「Logger」类型，挂上 =sml::logger<T>= 策略就能打印每一步：
+
+#+begin_src cpp
+  struct my_logger {
+    template <class SM, class TEvent>
+    void log_process_event(const TEvent&) { printf("[process] %s\n", aux::get_type_name<TEvent>()); }
+    template <class SM, class TGuard, class TEvent>
+    void log_guard(const TGuard&, const TEvent&, bool ok) { printf("[guard] %s %s\n", aux::get_type_name<TGuard>(), ok?"ok":"reject"); }
+    template <class SM, class TAction, class TEvent>
+    void log_action(const TAction&, const TEvent&) { printf("[action] %s\n", aux::get_type_name<TAction>()); }
+    template <class SM, class TSrc, class TDst>
+    void log_state_change(const TSrc& s, const TDst& d) { printf("[state] %s -> %s\n", s.c_str(), d.c_str()); }
+  };
+
+  sml::sm<cfg, sml::logger<my_logger>> sm{my_logger{}};
+#+end_src
+
+对裸机嵌入式来说，这四个回调里把 =printf= 换成 =LOG= / =printk= / =Z_LOG_*= 即可，是排查状态机问题最直接的手段。
+
+** 复杂状态机范例(Advanced Examples)
+
+下面举一个真实嵌入式里常见的「设备工作流程」：待机 → 自检 → 运行（运行里包含 wifi 连接子状态机）→ 异常。
+把这几个需求串起来：定时（超时退出）、多层级跳转、父子状态、正交区域（看门狗独立运行）。
+
+*** 例子 1：定时任务 —— 用 timeout 事件 + 状态 entry 启动定时器
+
+=SML= 本身没有「时间事件」，它只认「类型事件」。所以「超时」必须由用户侧定时器产生一个 =timeout= 事件。
+我们用依赖注入把「定时器接口」抽象出来：
+
+#+begin_src cpp :name sml-timer
+  // ---- 抽象：一个可移植的定时器接口 ----
+  struct ITimer {
+    virtual ~ITimer() = default;
+    virtual void start(std::chrono::milliseconds) = 0;
+    virtual void stop() = 0;
+  };
+
+  // ---- 事件 ----
+  struct power_on   {};
+  struct self_test_ok {};
+  struct timeout     {};   // 定时器到点时由外部调用 sm.process_event(timeout{})
+
+  struct fsm {
+    auto operator()() const {
+      using namespace sml;
+      // entry 时启动 2s 超时，exit 时取消
+      auto start_timeout = [](ITimer& t) { t.start(std::chrono::seconds{2}); };
+      auto stop_timeout  = [](ITimer& t) { t.stop(); };
+
+      return make_transition_table(
+        // idle --power_on--> self_test，进入 self_test 即启动超时
+        *"idle"_s + event<power_on> / [] { } = "self_test"_s
+        // self_test entry / exit
+        , "self_test"_s + on_entry<_> / start_timeout
+        , "self_test"_s + on_exit<_>  / stop_timeout
+        // 自检通过，进入 running
+        , "self_test"_s + event<self_test_ok>  / [] { }      = "running"_s
+        // 2s 内没自检完，回到 idle
+        , "self_test"_s + event<timeout>        / [] { }      = "idle"_s
+        , "running"_s   + event<timeout>        / [] { }      = "idle"_s
+      );
+    }
+  };
+#+end_src
+
+要点：
+
+- 状态机本身不知道「秒」是什么，它只认 =timeout{}= 这个类型。
+- 定时器由 =ITimer&= 注入，所以同一份 FSM 代码在 PC 上用 =std::this_thread= 模拟、在 Zephyr 上用 =k_timer=、在 ESP-IDF 上用 =esp_timer=。
+- =on_entry<_>= / =on_exit<_>= 是 SML 提供的「伪事件」，语法上等价于 =event<on_entry>= 的别名，专门用来挂 entry/exit 行为。
+
+*** 例子 2：多层级状态跳转 —— 一个状态机本身是另一个状态机的状态
+
+=SML= 允许「子状态机」（composite state machine）。把一个 =sm<sub_cfg>= 类型用 =sml::state<>= 包起来，
+它就成了父状态机的一个状态：
+
+#+begin_src cpp :name sml-composite
+  // 子状态机：wifi 连接的内部流程
+  struct wifi_sub_cfg {
+    auto operator()() const {
+      using namespace sml;
+      return make_transition_table(
+        *"scan"_s + event<scan_done>  / [] { } = "connecting"_s
+        , "connecting"_s + event<connected>    / [] { } = "online"_s
+        // 任何子状态下收到 disconnect，子机整体回到 scan（=exit/entry 会自动执行）
+        , state<class wifi_sub_cfg> + event<disconnect> = "scan"_s
+      );
+    }
+  };
+
+  // 父状态机
+  struct root_cfg {
+    auto operator()() const {
+      using namespace sml;
+      auto wifi = state<sm<wifi_sub_cfg>>;   // 注意：sm<> 本身就是「一个状态」
+      return make_transition_table(
+        *"offline"_s + event<start> / [] { } = wifi
+        , wifi + event<shutdown> / [] { } = "offline"_s
+      );
+    }
+  };
+#+end_src
+
+跳转规则（UML 语义）：
+
+- 从父状态 =offline= 进入 =wifi= 时：先执行 =wifi= 子机的 entry，子机内部按其初始状态进入 =scan=。
+- 从 =wifi= 离开到 =offline= 时：先执行子机的 exit（=scan/connecting/online= 的 exit 链都会被正确触发）。
+- 如果子机内部某条转换以「整个子机」作为源（=state<sm<wifi_sub_cfg>> + event<disconnect>=），
+  那么无论当前在 scan/connecting/online 哪一个子状态，这个事件都能被处理 —— 这就是「多层级回退」。
+
+*** 例子 3：父子状态共享数据 —— 依赖注入的威力
+
+父子状态机最常见的痛点是「子状态机要读父状态机持有的数据」。SML 的答案是：**不要让状态机持有数据，
+把数据做成依赖，注入给所有人**。
+
+#+begin_src cpp :name sml-shared
+  // 共享数据（不是状态机成员，而是外部依赖）
+  struct WifiConfig { char ssid[32]; int retry_count = 0; };
+
+  struct wifi_sub_cfg {
+    auto operator()() const {
+      using namespace sml;
+      auto inc_retry = [](WifiConfig& c) { c.retry_count++; };
+      auto too_many  = [](const WifiConfig& c) { return c.retry_count >= 3; };
+
+      return make_transition_table(
+        *"scan"_s + event<scan_done> / inc_retry = "connecting"_s
+        , "connecting"_s + event<connected>     = "online"_s
+        , "scan"_s + event<timeout>[too_many]    = X   // 子机终止 = 父机可捕获
+      );
+    }
+  };
+
+  struct root_cfg {
+    auto operator()() const {
+      using namespace sml;
+      auto wifi = state<sm<wifi_sub_cfg>>;
+      return make_transition_table(
+        *"offline"_s + event<start> = wifi,
+        wifi + X / [] { /* wifi 子机终止后回退 */ } = "offline"_s
+      );
+    }
+  };
+
+  WifiConfig cfg{};
+  sml::sm<root_cfg> root_sm{cfg};   // cfg 同时被 root 和 wifi_sub 共享
+#+end_src
+
+这样 root / sub 完全不知道对方存在，但都能通过同一个 =WifiConfig&= 读写业务数据 —— 这就是官方反复强调的
+「loosely coupled design」。
+
+*** 例子 4：正交区域（Orthogonal Regions）—— 看门狗与业务并行
+
+当转换表里有两个或多个 =*= 初始状态时，这些区域会「伪并行」运行：
+
+#+begin_src cpp :name sml-orthogonal
+  struct fsm {
+    auto operator()() const {
+      using namespace sml;
+      return make_transition_table(
+        // ---- 区域 1：业务流程 ----
+        *"idle"_s + event<button_press> = "running"_s
+        , "running"_s + event<button_release> = "idle"_s
+
+        // ---- 区域 2：看门狗喂狗（独立于业务） ----
+        , *"wd_run"_s + event<tick> / [] { feed_watchdog(); } = "wd_run"_s
+        , "wd_run"_s + event<wd_disable> = X
+      );
+    }
+  };
+#+end_src
+
+- =sm.is("idle"_s, "wd_run"_s)= 必须同时写两个区域的当前状态。
+- 一个事件会被两个区域同时看到，各自判断要不要处理。
+- 这对嵌入式非常自然：业务状态机和「通信/看门狗/低功耗」状态机各跑一个正交区域，互不干扰。
+
+** 原理篇(Implementation Deep Dive)
+
+如果只把 SML 当一个「DSL」用，到这一节就够了。但要「吸收设计思想」，必须看懂它背后是怎么搭出来的。
+
+*** 整体架构：编译期建图，运行期 =std::variant=
+
+SML 的核心思路可以一句话概括：
+
+:把转换表 DSL 在编译期「展开」成一个类型列表，运行期用 std::variant 表示「当前状态」，
+:process_event 时按「事件 → 源状态」查表，决定要不要走转换。
+
+运行期状态机的内存模型非常朴素：
+
+#+begin_src cpp :name sml-runtime
+  // SML 内部大致等价于这样（不是源码，是抽象）
+  using current_t = std::variant<idle_t, running_t, error_t>;   // 状态集合是个 variant
+  current_t current_;
+
+  template <class E>
+  bool process_event(const E& e) {
+    // 对「当前所在的每个状态」遍历所有以它为源、以 E 为事件的转换
+    // 若 guard 成立：on_exit(src) → action → 切换 variant → on_entry(dst)
+    // 返回是否被处理
+  }
+#+end_src
+
+为什么这个模型高效？
+
+1. **状态集合 = =std::variant=**：状态机的内存大小 = max(所有状态大小)，没有指针、没有堆分配。
+2. **转换表 = 编译期类型列表**：在 =make_transition_table(...)= 的模板参数里，每一行转换都被记成一个类型，
+   源状态/目标状态/事件类型/guard/action 都是这个类型的成员。
+3. **查找 = 编译期分发**：=process_event<E>= 收到具体 =E= 类型后，编译器为它生成一段代码：
+   「如果当前 variant 是 idle，就试这一行转换；如果是 running，就试那一行」—— 全部是 =if constexpr= 级别的分支，
+   运行期就是几个 =if=，没有字符串比较、没有动态表。
+
+*** DSL 的实现：运算符重载链
+
+这是最「魔幻」的部分。看这一行：
+
+:"idle"_s + event<button_press>[guard] / action = "running"_s
+
+它其实是一连串运算符重载，每个运算符返回一个「更丰富的临时对象」：
+
+#+begin_src cpp :name sml-dsl-chain
+  // 这是抽象出来的「类型流」，不是真实源码
+  state<idle>                        // "idle"_s
+    + event<e>                       // → transition_expr<state<idle>, e>
+    [guard]                          // → transition_expr<state<idle>, e, guard>（带守卫）
+    / action                         // → transition_expr<state<idle>, e, guard, action>（带动作）
+    = state<running>;                // → final_transition<src=idle, evt=e, guard=guard, act=action, dst=running>
+#+end_src
+
+每个 =operator+= / =operator[]= / =operator/= / =operator== 都只是「把当前已有的部件打包进一个新模板实例」。
+到最后 = = "running"_s = 时，五个要素（src / evt / guard / act / dst）就齐了，编译器得到一个完整的转换类型。
+
+这是 eUML 流派的通用做法，关键点：
+
+- **类型是第一公民**：每一步「重载」不是执行逻辑，而是「往一个 tuple 里加类型」。
+- **零运行期开销**：所有这些临时对象在编译期就被展开成成员函数调用，运行期不存在「DSL 解释器」。
+- **=make_transition_table(Ts...)= 接收一个可变参数包**，每一行 = = ... = 的结果都是 =Ts= 之一。
+
+*** 依赖注入：从 =operator()= 签名里「读」参数
+
+SML 不要求用户注册依赖。它怎么知道要往守卫里塞什么？靠 =std::function= 的「签名提取」：
+
+#+begin_src cpp :name sml-di-concept
+  // SML 内部大致做的事（抽象）
+  //
+  // 用户写：
+  //   [](Brightness& b, const auto& e) { ... }
+  //
+  // SML 通过模板推导把它的 operator() 拆成参数列表：
+  //   params = (Brightness&, const E&)
+  //
+  // 然后：
+  //   - 第一个参数：在「依赖池」里找一个 Brightness 类型的引用塞进去
+  //   - 第二个参数：是「当前事件」，就把 e 塞进去
+  //
+  // 依赖池 = sm<Config> 构造时收到的全部参数（按类型存成 tuple）
+#+end_src
+
+这个机制叫「参数类型提取 + 按类型查找」。优点是：
+
+- 用户不用写任何「注册依赖」的代码。
+- 守卫/动作是「纯函数式」的：想要什么就声明什么，SML 自动给。
+- 缺点也有：泛型 lambda =[](auto& x)= 推不出 =x= 的类型，所以才有了 =make_action<Deps...>= 这种「显式标注」的逃生门。
+
+*** 错误处理：编译期把「意外事件」也当成普通事件
+
+=SML= 不需要单独的「异常事件队列」。它把 =unexpected_event<E>= 也当成一个普通类型事件：
+
+- 当 =process_event(E)= 没找到任何匹配转换时，内部会再调一次 =process_event(unexpected_event<E>{})=。
+- 用户只需在转换表里写一条 =+"err"_s + unexpected_event<some_event> = X= 就能兜住。
+
+这种「把一切统一成事件」的设计非常优雅：错误处理不引入新机制，只是多了一类事件。
+
+*** 历史状态与正交区域：怎么实现
+
+- **历史状态 =s(H)=**：编译期给该状态机加一个「当前状态备份槽」。
+  每次退出这个子机时，把当前 variant 状态记下来；下次 = *= H= 再次进入时，恢复而不是回到 =scan=。
+- **正交区域**：=sm= 内部的「当前状态」不是一个 =variant=，而是 N 个 =variant= 组成的 =tuple=。
+  =process_event= 时，对每个区域的 =variant= 都跑一遍转换。
+
+这两点在嵌入式里尤其重要：历史状态对应「低功耗唤醒后恢复现场」，正交区域对应「业务 + 通信 + 看门狗」并行。
+
+** 嵌入式篇(Embedded: Zephyr / ESP-IDF)
+
+裸机和 RTOS 环境有几个特殊约束，决定了 SML 怎么落地：
+
+1. **不能用异常**：编译必须加 =-fno-exceptions=，所以 =exception<T>= 这条机制用不上，要用 =unexpected_event= 兜底。
+2. **不能用 RTTI**：通常也加 =-fno-rtti=，SML 不依赖 RTTI，但调试时拿不到类型名，要用 =sml::aux::get_type_name= 的编译期版本。
+3. **内存要确定**：=std::variant= 是确定大小的，刚好满足硬实时约束 —— 状态机的 RAM 占用 = 所有可能状态的并集，零堆分配。
+4. **事件来源**：RTOS 里事件来自 ISR / 消息队列 / 定时器，全部要「类型安全地」转成一个 =struct= 再 =process_event=。
+
+*** Zephyr 集成：把事件从队列泵进状态机
+
+Zephyr 提供 =k_msgq= 作为类型化消息队列。典型架构：
+
+#+begin_src cpp :name zephyr-event-pump
+  // 1) 定义事件联合体（不是 variant，是裸 msgq 能传的 POD）
+  //    Zephyr 的 k_msgq 要求元素是固定大小的 POD。
+  #include <zephyr/kernel.h>
+
+  struct EvButtonPress {};
+  struct EvButtonRelease {};
+  struct EvTimeout {};
+
+  // 用一个 variant-free 的「事件外壳」打包：msgq 传 id + payload
+  struct Event {
+    enum Id { BTN_PRESS, BTN_RELEASE, TIMEOUT } id;
+    // 如果需要带数据，放一个固定大小的 payload
+  };
+
+  K_MSGQ_DEFINE(event_q, sizeof(Event), 8, 4);   // 8 深度队列
+
+  // 2) 状态机代码（与 PC 版完全一样）
+  struct LedFsm {
+    auto operator()() const {
+      using namespace sml;
+      return make_transition_table(
+        *"idle"_s + event<EvButtonPress>   / [] { } = "on"_s
+        , "on"_s  + event<EvButtonRelease> / [] { } = "idle"_s
+        , "on"_s  + event<EvTimeout>        / [] { } = "idle"_s
+      );
+    }
+  };
+
+  // 3) 主循环：从 msgq 取出原始 Event，转成具体类型再 pump 进 sm
+  sml::sm<LedFsm> sm;
+
+  void pump() {
+    Event e;
+    while (k_msgq_get(&event_q, &e, K_NO_WAIT) == 0) {
+      switch (e.id) {
+        case Event::BTN_PRESS:   sm.process_event(EvButtonPress{});   break;
+        case Event::BTN_RELEASE: sm.process_event(EvButtonRelease{}); break;
+        case Event::TIMEOUT:     sm.process_event(EvTimeout{});       break;
+      }
+    }
+  }
+
+  // 4) ISR / 定时器里只负责往 msgq 里扔「外壳」
+  void button_isr(const struct device*, struct gpio_callback*, uint32_t) {
+    Event e{Event::BTN_PRESS};
+    k_msgq_put(&event_q, &e, K_NO_WAIT);
+  }
+
+  // 5) 定时器到点：扔 timeout 事件
+  void on_timer(struct k_timer*) {
+    Event e{Event::TIMEOUT};
+    k_msgq_put(&event_q, &e, K_NO_WAIT);
+  }
+  K_TIMER_DEFINE(wd_timer, on_timer, nullptr);
+#+end_src
+
+这正是 [[https://www.zephyrproject.org/][Zephyr]] 推荐的「ISR 不做事、只入队；线程里统一 pump」模式。状态机本身只在单线程里被驱动，
+所以完全不需要 =sml::thread_safe<std::mutex>= 策略。
+
+*** Zephyr 依赖注入：=ITimer= 的 =k_timer= 实现
+
+前面例子里我们定义了抽象 =ITimer=。Zephyr 版的实现只要把 =k_timer= 包一层：
+
+#+begin_src cpp :name zephyr-timer
+  #include <zephyr/kernel.h>
+
+  class ZephyrTimer : public ITimer {
+  public:
+    ZephyrTimer() { k_timer_init(&t_, nullptr, nullptr); }
+    void start(std::chrono::milliseconds ms) override {
+      k_timer_start(&t_, K_MSEC(ms.count()), K_FOREVER);   // 单次触发
+    }
+    void stop() override { k_timer_stop(&t_); }
+  private:
+    k_timer t_;
+  };
+
+  // 用法：把 ZephyrTimer 注入 FSM
+  ZephyrTimer timer;
+  sml::sm<SelfTestFsm> sm{timer};
+#+end_src
+
+注意：定时器到点产生的 =timeout= 事件不是直接在 ISR 里调 =process_event=，而是先 =k_msgq_put= 入队，
+再由 pump 线程统一处理。这样状态机永远不会被 ISR 打断，也不需要锁。
+
+*** ESP-IDF 集成：=esp_timer= + FreeRTOS 队列
+
+ESP-IDF 的对应物是 =esp_timer= 和 =xQueue=。结构和 Zephyr 几乎一模一样：
+
+#+begin_src cpp :name esp32-event-pump
+  #include "esp_timer.h"
+  #include "freertos/FreeRTOS.h"
+  #include "freertos/queue.h"
+
+  QueueHandle_t event_q = xQueueCreate(8, sizeof(Event));
+
+  class EspTimer : public ITimer {
+  public:
+    EspTimer() {
+      esp_timer_create_args_t args{};
+      args.callback = [](void* self) { static_cast<EspTimer*>(self)->fire(); };
+      args.arg = this;
+      esp_timer_create(&args, &h_);
+    }
+    void start(std::chrono::milliseconds ms) override {
+      esp_timer_stop(h_);
+      esp_timer_start_once(h_, ms.count() * 1000);   // us
+    }
+    void stop() override { esp_timer_stop(h_); }
+  private:
+    void fire() {
+      Event e{Event::TIMEOUT};
+      xQueueSend(event_q, &e, 0);   // ISR-safe path: xQueueSendFromISR
+    }
+    esp_timer_handle_t h_;
+  };
+
+  // 主线程任务
+  void sm_task(void*) {
+    sml::sm<LedFsm> sm;
+    Event e;
+    while (true) {
+      if (xQueueReceive(event_q, &e, portMAX_DELAY)) {
+        switch (e.id) { /* ...同 Zephyr... */ }
+      }
+    }
+  }
+#+end_src
+
+可以看到：**FSM 定义完全不变，只换「定时器实现」和「队列实现」**。这正是依赖注入带来的最大红利。
+
+*** 嵌入式最佳实践小结
+
+- **事件 = POD + id**：队列能传，ISR 能入队。
+- **状态机 = 单线程驱动**：所有事件都通过同一个 pump 线程处理，避免加锁。
+- **依赖 = 抽象接口**：业务 FSM 不知道 Zephyr 还是 ESP-IDF。
+- **调试 = 挂 logger**：把四个 =log_*= 回调映射到 =LOG_PRINTK= / =ESP_LOG=。
+- **兜底 = =unexpected_event<_>=**：在正交区域里写一条，所有未处理事件都能抓到。
+
+** 自研篇(Mini FSM Skeleton)
+
+如果你想自己实现一个迷你状态机库，吸收 SML 的设计思想，下面是一个可以直接跑的骨架。
+核心思想：**编译期建表 + 运行期 =std::variant= + 依赖注入**。
+
+*** 设计目标
+
+1. 状态 = 任意类型（甚至是 =std::monostate= 当占位）。
+2. 事件 = 任意类型。
+3. 转换 = =src + event[guard] / action -> dst= 这条 DSL 的简化版。
+4. 依赖注入：动作函数想要什么参数，就从「依赖池」按类型取。
+
+*** 骨架代码
+
+#+begin_src cpp :name mini-fsm
+  #include <variant>
+  #include <tuple>
+  #include <utility>
+  #include <type_traits>
+
+  // ---- 1. 状态包装：给一个类型套个 state<Tag> ----
+  template <class T> struct state { using type = T; };
+
+  // ---- 2. 转换描述：一行转换 = 一个类型 ----
+  template <class Src, class Ev, class Guard, class Act, class Dst>
+  struct transition {
+    Src    src{};
+    Ev     ev{};
+    Guard  guard{};
+    Act    action{};
+    Dst    dst{};
+  };
+
+  // ---- 3. 依赖池：构造时收到的参数 tuple ----
+  template <class... Deps>
+  struct Deps {
+    std::tuple<Deps&...> values;
+    explicit Deps(Deps&... ds) : values(ds...) {}
+  };
+
+  // ---- 4. 把一个函数 f 应用到 (event, deps)：按参数列表提取依赖 ----
+  template <class F, class Ev, class... Deps>
+  auto apply(F&& f, const Ev& e, Deps<>&... deps) -> decltype(std::forward<F>(f)(e)) {
+    return std::forward<F>(f)(e);
+  }
+  // 上面只是示例，真实实现要按 operator() 的签名拆分 event / Deps。
+  // SML 是用模板特化把 (Deps..., const Ev&) 拆出来的。
+
+  // ---- 5. 状态机本体 ----
+  template <class Config>
+  struct mini_sm {
+    // Config::table() 返回一个 std::tuple<transition<...>, ...>
+    decltype(Config{}.table()) table_{};
+
+    // 当前状态 = variant<所有可能的状态类型>
+    // 真实实现要从 table_ 里把所有 Src/Dst 抽出来，组成 variant。
+    std::variant<std::monostate> current_{};
+
+    template <class... Deps>
+    explicit mini_sm(Deps&... ds) : deps_{ds...} {}
+
+    template <class Ev>
+    bool process_event(const Ev& e) {
+      // 伪代码：
+      //   对 table_ 里每一条 transition t:
+      //     if current_ 是 t.src 且事件类型 == Ev:
+      //       if t.guard(e, deps...):
+      //         on_exit(t.src);
+      //         t.action(e, deps...);
+      //         current_ = t.dst{};
+      //         on_entry(t.dst);
+      //         return true;
+      //   return false;
+      (void)e;
+      return false;
+    }
+
+    Deps<> deps_{};
+  };
+#+end_src
+
+这套骨架的关键启示：
+
+- **不要在运行期「查表」**。要让编译器根据 =current_= 的 =variant= 当前持有哪个类型，
+  =if constexpr= 出「这条转换要不要试」。
+- **不要引入字符串**。状态、事件、guard、action 全部是类型名，运行期零分配。
+- **依赖池是 =tuple<refs...>=**：构造时按类型存，调用时按类型取。
+- **=std::variant= = 状态集合**：天然提供「当前状态」的强类型、固定大小表达。
+
+*** 更进一步可以做的（保留 SML 的灵魂）
+
+| 能力 | 在骨架上怎么加 |
+|------|---------------|
+| on_entry / on_exit | 把 =on_entry= 当成一个伪事件类型，转换表里允许 =src + on_entry / action= |
+| 历史状态 | 给子状态机加一个 =current_backup_= 槽 |
+| 正交区域 | =current_= 改成 =tuple<variant1, variant2, ...>= |
+| 子状态机 | =state<mini_sm<SubCfg>>= 直接当状态 |
+| 兜底事件 | 没找到转换时，再调一次 =process_event(unexpected_event<Ev>{})= |
+| 日志策略 | 模板参数 =Logger=，在 =process_event= 的每个阶段调回调 |
+
+这些都是「在同一套类型系统上加一层」，而不是引入新的运行期机制。
+
+** 收尾(Conclusion)
+
+=SML= 的设计思想可以浓缩成三句话：
+
+1. **状态机 = 编译期建图 + 运行期 =variant=**。所有「图」的工作都在模板实例化时完成，运行期只是类型分发。
+2. **一切皆事件**。entry、exit、超时、错误、异常，统一成一个「事件类型」，由同一条 =process_event= 泵处理。
+3. **业务数据不在状态机里，而在依赖里**。FSM 配置类本身无状态，所有读写都通过依赖注入的引用进行 ——
+   这让父子状态机、正交区域、单元测试都变得极其简单。
+
+把这套思想吸收后，你完全可以为自己的嵌入式工程写一个 200 行的迷你状态机库，
+既保留 =SML= 的类型安全与零分配优势，又能针对 =Zephyr / ESP-IDF= 的约束做裁剪。
+
+* 参考资料(References)
+
+- [[https://boost-ext.github.io/sml/index.html][Boost::ext].SML 官方文档]
+- [[https://boost-ext.github.io/sml/tutorial.html][SML Tutorial/Workshop]]
+- [[https://boost-ext.github.io/sml/user_guide.html][SML User Guide]]
+- [[https://github.com/boost-ext/sml][SML GitHub 源码]]
+- [[https://www.youtube.com/watch?v=Zb6xcd2as6o][C++Now 2019 - Rise of the State Machines]]
+- [[https://www.zephyrproject.org/][Zephyr RTOS]] / [[https://docs.espressif.com/projects/esp-idf/][ESP-IDF]]

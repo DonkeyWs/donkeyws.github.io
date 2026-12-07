@@ -22,6 +22,7 @@ $C = "$ESC[0;36m"
 $W = "$ESC[0;37m"
 
 $script:DebugMode = $false
+$script:Exec = "weavon"
 
 function Write-LogError
 {
@@ -73,10 +74,13 @@ function Resolve-FullPath
 
 function Confirm-Required
 {
-    if (-not (Test-CommandExists "pandoc")) {
-        Write-LogError "Please install ${G}pandoc${N} first: ${Y}winget install --id JohnMacFarlane.Pandoc${N}"
-        return $false
-    }
+    #if (-not (Test-CommandExists "weavon")) {
+        if (-not (Test-CommandExists "pandoc")) {
+            Write-LogError "Please install ${G}pandoc${N} first: ${Y}winget install --id JohnMacFarlane.Pandoc${N}"
+            return $false
+        }
+        $script:Exec = "pandoc"
+    #}
     return $true
 }
 
@@ -281,7 +285,7 @@ function Build-OneFile
                 Write-LogDebug "pandoc $($pandocCommand -join ' ')"
             }
 
-            & pandoc @pandocCommand 1>$null 2>$null
+            & $script:Exec @pandocCommand 1>$null 2>$null
             if ($LASTEXITCODE -eq 0) {
                 Write-LogInfo "Generated ${G}$inputFileBaseName${N}: ${C}$title${N} ..."
             }
@@ -305,7 +309,7 @@ function Build-OneFile
                 Write-LogDebug "pandoc $($pandocCommand -join ' ')"
             }
 
-            & pandoc @pandocCommand 1>$null 2>$null
+            & $script:Exec @pandocCommand 1>$null 2>$null
             if ($LASTEXITCODE -eq 0) {
                 Write-LogInfo "Generated ${G}$inputFileBaseName${N}: ${C}$title${N} ..."
             }
