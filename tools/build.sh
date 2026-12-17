@@ -4,7 +4,7 @@
 #
 # Author: donkey <anjingyu_ws@foxmail.com>
 
-readonly __VERSION__="0.2.1"
+readonly __VERSION__="0.2.2"
 
 # Stop script on NZEC
 # set -e
@@ -67,13 +67,23 @@ readonly PROJ_DIR=`dirname $CUR_DIR`
 readonly OSTYPE=$(uname -s)
 readonly MATHJAX_PATH="$CUR_DIR/mathjax/tex-mml-chtml.min.js"
 readonly MATHJAX_FONT_DIR="$CUR_DIR/mathjax/output"
+EXEC="pandoc"
 
 function check_required()
 {
-    if ! command_exists "pandoc"; then
-        error "Please install ${green}pandoc${normal} first: ${yellow}sudo apt install ${green}pandoc${normal}"
+    if ! command_exists "weavon"; then
+        if ! command_exists "pandoc"; then
+            error "Please install ${green}pandoc${normal} first: ${yellow}sudo apt install ${green}pandoc${normal}"
+            return 1
+        fi
+        EXEC="pandoc"
+    fi
+
+    if ! command_exists "$EXEC"; then
+        error "Required command line tool ${yellow}$EXEC${normal} is missing, please install it."
         return 1
     fi
+
     return 0
 }
 
@@ -186,9 +196,11 @@ function build_one_file()
         _OPTS+=("--from=gfm")
 
         if [[ "$DEBUG" == "true" ]]; then
-            echo "pandoc ${_OPTS[@]} -o $_OUTPUT_FILE $_INPUT_FILE 1>/dev/null 2>&1"
+            echo "$EXEC ${_OPTS[@]} -o $_OUTPUT_FILE $_INPUT_FILE"
+            $EXEC "${_OPTS[@]}" -o $_OUTPUT_FILE $_INPUT_FILE
+        else
+            $EXEC "${_OPTS[@]}" -o $_OUTPUT_FILE $_INPUT_FILE 1>/dev/null 2>&1
         fi
-        pandoc "${_OPTS[@]}" -o $_OUTPUT_FILE $_INPUT_FILE 1>/dev/null 2>&1
 
         if [ $? -eq 0 ]; then
             info "Generated ${green}$_INPUT_FILE_BN${normal}: ${cyan}$_TITLE${normal} ..."
@@ -208,9 +220,11 @@ function build_one_file()
         _OPTS+=("-V" "orgtitle:$_TITLE")
 
         if [[ "$DEBUG" == "true" ]]; then
-            echo "pandoc ${_OPTS[@]} -o $_OUTPUT_FILE $_INPUT_FILE 1>/dev/null 2>&1"
+            echo "$EXEC ${_OPTS[@]} -o $_OUTPUT_FILE $_INPUT_FILE"
+            $EXEC "${_OPTS[@]}" -o $_OUTPUT_FILE $_INPUT_FILE
+        else
+            $EXEC "${_OPTS[@]}" -o $_OUTPUT_FILE $_INPUT_FILE 1>/dev/null 2>&1
         fi
-        pandoc "${_OPTS[@]}" -o $_OUTPUT_FILE $_INPUT_FILE 1>/dev/null 2>&1
 
         if [ $? -eq 0 ]; then
             info "Generated ${green}$_INPUT_FILE_BN${normal}: ${cyan}$_TITLE${normal} ..."

@@ -6,7 +6,7 @@
 #
 # Author: donkey <anjingyu_ws@foxmail.com>
 
-$script:__VERSION__ = "0.2.1"
+$script:__VERSION__ = "0.2.2"
 
 # Assume the terminal is a MODERN terminal
 # support colorful output
@@ -22,7 +22,7 @@ $C = "$ESC[0;36m"
 $W = "$ESC[0;37m"
 
 $script:DebugMode = $false
-$script:Exec = "weavon"
+$script:Exec = "pandoc"
 
 function Write-LogError
 {
@@ -74,13 +74,19 @@ function Resolve-FullPath
 
 function Confirm-Required
 {
-    #if (-not (Test-CommandExists "weavon")) {
+    if (-not (Test-CommandExists "weavon")) {
         if (-not (Test-CommandExists "pandoc")) {
             Write-LogError "Please install ${G}pandoc${N} first: ${Y}winget install --id JohnMacFarlane.Pandoc${N}"
             return $false
         }
         $script:Exec = "pandoc"
-    #}
+    }
+
+    if (-not (Test-CommandExists "$script:Exec")) {
+        Write-LogError "The required ${G}${script:Exec}${N} is missing, please install it."
+        return $false
+    }
+
     return $true
 }
 
@@ -282,7 +288,7 @@ function Build-OneFile
 
             $pandocCommand = @($pandocArgs) + @('-o', $outputFile, $InputFile)
             if ($script:DebugMode) {
-                Write-LogDebug "pandoc $($pandocCommand -join ' ')"
+                Write-LogDebug "$script:Exec $($pandocCommand -join ' ')"
             }
 
             & $script:Exec @pandocCommand 1>$null 2>$null
@@ -306,7 +312,7 @@ function Build-OneFile
 
             $pandocCommand = @($pandocArgs) + @('-o', $outputFile, $InputFile)
             if ($script:DebugMode) {
-                Write-LogDebug "pandoc $($pandocCommand -join ' ')"
+                Write-LogDebug "$script:Exec $($pandocCommand -join ' ')"
             }
 
             & $script:Exec @pandocCommand 1>$null 2>$null
