@@ -3,7 +3,7 @@ name: Build & Deploy Obsidian Notes
 on:
   push:
     branches: [main]
-  workflow_dispatch: # 允许手动点击运行
+  workflow_dispatch: # allow to trigger manually
 
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Pandoc
         run: sudo apt-get update && sudo apt-get install -y pandoc
@@ -33,13 +33,13 @@ jobs:
           tools/build.sh
 
       - name: Setup Pages
-        uses: actions/configure-pages@v4
+        uses: actions/configure-pages@v6
 
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: docs
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
