@@ -1,0 +1,2537 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0d1712" />
+<meta name="description" content="基于 Babylon.js 的类奔奔王国小游戏 Demo：骑马射箭、踩点建造、敌人群体寻路、自动锁定攻击、虚拟摇杆。" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2317231b'/%3E%3Cpath d='M14 42h36l-3-18-8 8-7-12-7 12-8-8z' fill='%23ffcf5c'/%3E%3Crect x='20' y='43' width='24' height='7' rx='2' fill='%23e39a24'/%3E%3C/svg%3E" />
+<title>奔奔王国 · Babylon.js 小游戏 Demo</title>
+<style>
+  :root {
+    --gold: #ffcf5c;
+    --gold-deep: #e39a24;
+    --ink: #0e1a14;
+    --panel: rgba(13, 24, 19, 0.68);
+    --line: rgba(255, 255, 255, 0.13);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #0d1712;
+    overscroll-behavior: none;
+  }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", "Trebuchet MS", system-ui, sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+    color: #fff;
+  }
+  #game {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    outline: none;
+    touch-action: none;
+  }
+  #hurt {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+    box-shadow: inset 0 0 140px 34px rgba(255, 46, 40, 0.78);
+    opacity: 0;
+    transition: opacity 0.12s ease-out;
+  }
+  #topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    padding: calc(14px + env(safe-area-inset-top)) 16px 0;
+    pointer-events: none;
+    z-index: 5;
+  }
+  #hpwrap {
+    min-width: 196px;
+    padding: 9px 13px;
+    border-radius: 15px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  #hpbar {
+    height: 12px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.46);
+    overflow: hidden;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+  #hpfill {
+    display: block;
+    height: 100%;
+    width: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #4ddc78, #a7f46a);
+    transition: width 0.12s linear, background 0.3s;
+  }
+  #xpbar {
+    height: 5px;
+    margin-top: 6px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.42);
+    overflow: hidden;
+  }
+  #xpfill {
+    display: block;
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #7fd8ff, #b793ff);
+    transition: width 0.2s linear;
+  }
+  #hptext {
+    margin-top: 5px;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    opacity: 0.7;
+    font-variant-numeric: tabular-nums;
+  }
+  #stats { display: flex; gap: 8px; }
+  .stat {
+    min-width: 62px;
+    padding: 7px 12px;
+    border-radius: 13px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    text-align: center;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  .stat .k {
+    display: block;
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    color: #a2b8a8;
+    margin-bottom: 1px;
+  }
+  .stat b {
+    font-size: 17px;
+    color: var(--gold);
+    font-variant-numeric: tabular-nums;
+  }
+  #hint {
+    position: fixed;
+    left: 50%;
+    bottom: calc(26px + env(safe-area-inset-bottom));
+    transform: translate(-50%, 14px);
+    padding: 9px 18px;
+    border-radius: 999px;
+    background: rgba(8, 16, 12, 0.76);
+    border: 1px solid rgba(255, 214, 102, 0.32);
+    color: #ffeeb8;
+    font-size: 13px;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s, transform 0.18s;
+    z-index: 5;
+    max-width: 86vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #hint.show { opacity: 1; transform: translate(-50%, 0); }
+  #banner {
+    position: fixed;
+    left: 50%;
+    top: 25%;
+    transform: translate(-50%, -50%) scale(0.86);
+    font-size: clamp(26px, 6vw, 46px);
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-align: center;
+    color: #ffe9a8;
+    text-shadow: 0 4px 22px rgba(255, 160, 30, 0.6), 0 2px 4px rgba(0, 0, 0, 0.7);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s, transform 0.38s cubic-bezier(0.18, 1.5, 0.38, 1);
+    z-index: 6;
+  }
+  #banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #banner small {
+    display: block;
+    margin-top: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.3em;
+    color: #ffe9b8;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+  }
+  #fx {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 8;
+  }
+  .floater {
+    position: absolute;
+    left: 0;
+    top: 0;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+    will-change: transform, opacity;
+  }
+  #joy {
+    position: fixed;
+    left: calc(24px + env(safe-area-inset-left));
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    width: 134px;
+    height: 134px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.2);
+    background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02) 72%);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+    z-index: 7;
+    touch-action: none;
+    opacity: 0.92;
+  }
+  #joy::after {
+    content: "";
+    position: absolute;
+    inset: 15px;
+    border-radius: 50%;
+    border: 1px dashed rgba(255, 255, 255, 0.14);
+  }
+  #knob {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 58px;
+    height: 58px;
+    margin: -29px 0 0 -29px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 38% 32%, #fff6d2, #ffc94a 58%, #dc971f);
+    box-shadow: 0 7px 18px rgba(0, 0, 0, 0.4), inset 0 0 0 2px rgba(255, 255, 255, 0.42);
+    transition: transform 0.07s linear;
+    will-change: transform;
+  }
+  .sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 12;
+    padding: 16px 18px calc(16px + env(safe-area-inset-bottom));
+    border-radius: 22px 22px 0 0;
+    background: linear-gradient(180deg, rgba(20, 35, 27, 0.97), rgba(9, 17, 13, 0.99));
+    border-top: 1px solid rgba(255, 214, 102, 0.26);
+    box-shadow: 0 -16px 44px rgba(0, 0, 0, 0.55);
+    transition: transform 0.22s ease, opacity 0.22s ease;
+  }
+  .sheet.hidden {
+    opacity: 0;
+    transform: translateY(120%);
+    pointer-events: none;
+  }
+  .sheet-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .sheet-head b {
+    font-size: 15px;
+    letter-spacing: 0.06em;
+    color: #ffe6a6;
+  }
+  .sheet-head button {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font-size: 14px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .opt-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .opt {
+    appearance: none;
+    border: 1px solid rgba(255, 214, 102, 0.22);
+    background: rgba(255, 205, 92, 0.07);
+    border-radius: 14px;
+    padding: 10px 8px;
+    color: #fff;
+    cursor: pointer;
+    text-align: center;
+    font-family: inherit;
+  }
+  .opt:active { transform: scale(0.98); }
+  .opt b { display: block; font-size: 13.5px; color: #ffe6a6; }
+  .opt em {
+    display: block;
+    margin-top: 3px;
+    font-style: normal;
+    font-size: 11px;
+    line-height: 1.4;
+    color: #9fb4a5;
+  }
+  .opt span {
+    display: block;
+    margin-top: 5px;
+    font-size: 12px;
+    color: #ffd35e;
+    font-variant-numeric: tabular-nums;
+  }
+  .opt.locked { opacity: 0.42; }
+  .up-stats {
+    font-size: 12.5px;
+    line-height: 1.95;
+    color: #c9d7cb;
+    margin-bottom: 12px;
+  }
+  .up-stats i {
+    font-style: normal;
+    color: #ffe6a6;
+    font-variant-numeric: tabular-nums;
+  }
+  #upBtn {
+    width: 100%;
+    padding: 13px;
+    border: 0;
+    border-radius: 15px;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: #2a1c04;
+    background: linear-gradient(180deg, #ffe69a, #ffc844 55%, #e9a11f);
+    font-family: inherit;
+    cursor: pointer;
+  }
+  #upBtn.locked {
+    opacity: 0.45;
+    color: #d8d8d8;
+    background: linear-gradient(180deg, #57635b, #3c4740);
+  }
+  .overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: radial-gradient(120% 90% at 50% 18%, rgba(26, 52, 36, 0.4), rgba(5, 9, 7, 0.86));
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+  }
+  .overlay.hidden { display: none; }
+  .panel {
+    width: min(560px, 100%);
+    max-height: 92vh;
+    overflow: auto;
+    padding: clamp(24px, 5vw, 42px);
+    border-radius: 26px;
+    background: linear-gradient(158deg, rgba(22, 39, 30, 0.94), rgba(9, 17, 13, 0.96));
+    border: 1px solid rgba(255, 214, 102, 0.24);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    text-align: center;
+  }
+  .eyebrow {
+    font-size: 11px;
+    letter-spacing: 0.34em;
+    color: #8fae97;
+    margin-bottom: 14px;
+  }
+  .panel h1 {
+    margin: 0;
+    font-size: clamp(34px, 8vw, 56px);
+    letter-spacing: 0.1em;
+    line-height: 1.15;
+    background: linear-gradient(180deg, #fff8d9 8%, #ffd15c 52%, #e0911c 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 6px 20px rgba(255, 168, 40, 0.35));
+  }
+  .panel .lead {
+    margin: 16px auto 0;
+    max-width: 420px;
+    font-size: 14.5px;
+    line-height: 1.75;
+    color: #c9d7cb;
+  }
+  .features {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin: 22px 0 26px;
+    padding: 0;
+    list-style: none;
+  }
+  .features li {
+    padding: 7px 13px;
+    border-radius: 999px;
+    font-size: 12px;
+    color: #ffe6a6;
+    background: rgba(255, 205, 92, 0.08);
+    border: 1px solid rgba(255, 205, 92, 0.26);
+  }
+  .panel button {
+    appearance: none;
+    border: 0;
+    cursor: pointer;
+    padding: 15px 52px;
+    border-radius: 999px;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    color: #2a1c04;
+    background: linear-gradient(180deg, #ffe69a, #ffc844 55%, #e9a11f);
+    box-shadow: 0 10px 28px rgba(255, 178, 45, 0.32), inset 0 -3px 0 rgba(160, 96, 0, 0.35);
+    transition: transform 0.12s, box-shadow 0.12s;
+    font-family: inherit;
+  }
+  .panel button:hover { transform: translateY(-2px); box-shadow: 0 14px 34px rgba(255, 178, 45, 0.42), inset 0 -3px 0 rgba(160, 96, 0, 0.35); }
+  .panel button:active { transform: translateY(1px) scale(0.99); }
+  .keys {
+    margin: 20px 0 0;
+    font-size: 12px;
+    line-height: 1.8;
+    letter-spacing: 0.03em;
+    color: #8fa597;
+  }
+  .final-stats {
+    display: flex;
+    justify-content: center;
+    gap: 26px;
+    margin: 24px 0 28px;
+  }
+  .final-stats div span {
+    display: block;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    color: #8fa597;
+    margin-bottom: 6px;
+  }
+  .final-stats div b {
+    font-size: 26px;
+    color: var(--gold);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 560px) {
+    .opt-grid { grid-template-columns: repeat(2, 1fr); }
+    #joy { width: 118px; height: 118px; }
+    #knob { width: 52px; height: 52px; margin: -26px 0 0 -26px; }
+    #hpwrap { min-width: 150px; }
+    .stat { min-width: 54px; padding: 6px 9px; }
+    .stat b { font-size: 15px; }
+    #hint { font-size: 12px; padding: 8px 14px; bottom: 168px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hurt"></div>
+
+<div id="topbar">
+  <div id="hpwrap">
+    <div id="hpbar"><i id="hpfill"></i></div>
+    <div id="xpbar"><i id="xpfill"></i></div>
+    <div id="hptext">100 / 100</div>
+  </div>
+  <div id="stats">
+    <div class="stat"><span class="k">金币</span><b id="coins">100</b></div>
+    <div class="stat"><span class="k">击杀</span><b id="kills">0</b></div>
+    <div class="stat"><span class="k">波次</span><b id="wave">0</b></div>
+  </div>
+</div>
+
+<div id="banner"></div>
+<div id="hint"></div>
+<div id="fx"></div>
+
+<div id="joy"><div id="knob"></div></div>
+
+<div id="buildMenu" class="sheet hidden">
+  <div class="sheet-head">
+    <b id="buildTitle">选择建筑</b>
+    <button id="buildClose" type="button">✕</button>
+  </div>
+  <div class="opt-grid" id="buildOptions"></div>
+</div>
+
+<div id="upgradeMenu" class="sheet hidden">
+  <div class="sheet-head">
+    <b id="upTitle">建筑</b>
+    <button id="upClose" type="button">✕</button>
+  </div>
+  <div class="up-stats" id="upStats"></div>
+  <button id="upBtn" type="button">升级</button>
+</div>
+
+<div id="overlay" class="overlay">
+  <div class="panel" id="panel">
+    <div class="eyebrow">BABYLON.JS · 3D 小游戏演示</div>
+    <h1>奔奔王国</h1>
+    <p class="lead">操控小国王骑着战马在草地上奔驰，用弓箭抵御怪物，踩亮建造点发展城堡。</p>
+    <ul class="features">
+      <li>骑马弓箭</li>
+      <li>升级多发火箭</li>
+      <li>六种建筑选择</li>
+      <li>建筑升级</li>
+      <li>虚拟摇杆</li>
+    </ul>
+    <button id="startBtn">开始游戏</button>
+    <p class="keys">WASD / 方向键移动 · 摇杆拖动 · 靠近敌人自动射箭<br />踩上建造点选择建筑 · 点击建筑升级</p>
+  </div>
+</div>
+
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script>
+(function () {
+  var canvas = document.getElementById('game');
+  var B = BABYLON;
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+  // ================================================================
+  // 世界常量
+  // ================================================================
+  var WORLD_RADIUS = 29;
+  var PAD_POSITIONS = [
+    [-8, -7], [8, -7], [-12, 5], [12, 5], [0, -16], [0, 14]
+  ];
+
+  // 可选择的建筑类型
+  var BUILD_DEFS = {
+    arrow: { name: '弓箭塔', cost: 25, hp: 150, range: 11.5, dmg: 15, rate: 0.85, desc: '远程单体速射' },
+    ice: { name: '冰冻塔', cost: 30, hp: 150, range: 9.5, dmg: 7, rate: 1.5, desc: '范围减速' },
+    fire: { name: '火焰塔', cost: 35, hp: 160, range: 9, dmg: 20, rate: 1.5, desc: '范围燃烧' },
+    bolt: { name: '电击塔', cost: 40, hp: 140, range: 10.5, dmg: 16, rate: 1.6, desc: '链式传导' },
+    barracks: { name: '兵营', cost: 30, hp: 200, range: 0, dmg: 0, rate: 0, desc: '训练士兵出战' },
+    granary: { name: '粮仓', cost: 20, hp: 180, range: 0, dmg: 0, rate: 0, desc: '持续产出金币' }
+  };
+  var BUILD_ORDER = ['arrow', 'ice', 'fire', 'bolt', 'barracks', 'granary'];
+  var BUILD_MAX_LEVEL = 4;
+
+  var state = {
+    mode: 'menu',
+    coins: 100,
+    kills: 0,
+    wave: 0,
+    hp: 100,
+    maxHp: 100,
+    level: 1,
+    xp: 0,
+    xpNeed: 4,
+    menuOpen: false,
+    waveActive: false,
+    nextWaveIn: 1.8,
+    regenDelay: 0,
+    hurt: 0,
+    shake: 0,
+    time: 0
+  };
+
+  // ================================================================
+  // 场景
+  // ================================================================
+  var engine = new B.Engine(canvas, true, { antialias: true, adaptToDeviceRatio: true });
+  var scene = new B.Scene(engine);
+  scene.clearColor = new B.Color4(0.55, 0.72, 0.9, 1);
+
+  var camera = new B.ArcRotateCamera('cam', Math.PI * 0.75, Math.PI * 0.32, 22, new B.Vector3(0, 0, 6), scene);
+  camera.attachControl(canvas, true);
+  camera.lowerRadiusLimit = 10;
+  camera.upperRadiusLimit = 34;
+  camera.lowerBetaLimit = 0.3;
+  camera.upperBetaLimit = Math.PI / 2.1;
+  camera.panningSensibility = 0;
+  camera.wheelPrecision = 40;
+
+  var hemi = new B.HemisphericLight('hemi', new B.Vector3(0.4, 1, 0.3), scene);
+  hemi.intensity = 0.85;
+  hemi.groundColor = new B.Color3(0.32, 0.4, 0.3);
+
+  var sun = new B.DirectionalLight('sun', new B.Vector3(-0.5, -1, -0.35), scene);
+  sun.intensity = 1.05;
+  sun.position = new B.Vector3(20, 30, 15);
+  var shadows = new B.ShadowGenerator(1024, sun);
+  shadows.useBlurExponentialShadowMap = true;
+
+  // ================================================================
+  // 材质
+  // ================================================================
+  function makeMat(name, color, opts) {
+    opts = opts || {};
+    var m = new B.StandardMaterial(name, scene);
+    m.diffuseColor = B.Color3.FromHexString(color);
+    m.specularColor = new B.Color3(0.05, 0.05, 0.05);
+    if (opts.emissive) m.emissiveColor = B.Color3.FromHexString(opts.emissive);
+    if (opts.alpha !== undefined) m.alpha = opts.alpha;
+    if (opts.noLight) m.emissiveColor = m.diffuseColor;
+    if (opts.twoSided) m.backFaceCulling = false;
+    return m;
+  }
+
+  var MAT = {
+    grass: makeMat('grass', '#4a8a3a'),
+    grassDark: makeMat('grassDark', '#3a6e2e'),
+    path: makeMat('path', '#c8a86a'),
+    stone: makeMat('stone', '#8a8a92'),
+    stoneDark: makeMat('stoneDark', '#5a5a62'),
+    wall: makeMat('wall', '#d8c8a8'),
+    roof: makeMat('roof', '#a84038'),
+    roofDark: makeMat('roofDark', '#7a2822'),
+    wood: makeMat('wood', '#8a5a34'),
+    woodDark: makeMat('woodDark', '#5d3a1f'),
+    gold: makeMat('gold', '#ffcf5c', { emissive: '#5a3a08' }),
+    goldHot: makeMat('goldHot', '#ffd96a', { emissive: '#ffaa22' }),
+    robe: makeMat('robe', '#c83a4a'),
+    robeTrim: makeMat('robeTrim', '#ffcf5c', { emissive: '#4a3208' }),
+    cape: makeMat('cape', '#7a2a3a'),
+    skin: makeMat('skin', '#ffd9b8'),
+    dark: makeMat('dark', '#22222a'),
+    white: makeMat('white', '#f5f5f5'),
+    enemy: makeMat('enemy', '#6a3a8a'),
+    enemyHead: makeMat('enemyHead', '#8a5aaa'),
+    hpBar: makeMat('hpBar', '#e33a3a', { emissive: '#e33a3a', noLight: true }),
+    xpBar: makeMat('xpBar', '#3ab0e3', { emissive: '#3ab0e3', noLight: true }),
+    padRing: makeMat('padRing', '#ffd35e', { emissive: '#ffb030', alpha: 0.85, twoSided: true }),
+    padRingBad: makeMat('padRingBad', '#ff5a4a', { emissive: '#c03020', alpha: 0.85, twoSided: true }),
+    padGlow: makeMat('padGlow', '#ffe08a', { emissive: '#ffcc44', alpha: 0.4, noLight: true }),
+    dust: makeMat('dust', '#d8c8a8', { alpha: 0.7 }),
+    spark: makeMat('spark', '#fff2a8', { emissive: '#ffcc44', alpha: 0.9 }),
+    horse: makeMat('horse', '#8b5738'),
+    horseDark: makeMat('horseDark', '#3f2a22'),
+    hoof: makeMat('hoof', '#242329'),
+    arrow: makeMat('arrow', '#f5e2ad', { emissive: '#3a2c12' }),
+    ice: makeMat('ice', '#9be9ff', { emissive: '#2fb6d8' }),
+    iceDeep: makeMat('iceDeep', '#57c6e8', { emissive: '#1d7f9c' }),
+    fire: makeMat('fire', '#ff9a3c', { emissive: '#ff5a0a' }),
+    ember: makeMat('ember', '#3a3230'),
+    bolt: makeMat('bolt', '#c9a2ff', { emissive: '#7a48ff' }),
+    boltDark: makeMat('boltDark', '#2c2b3d'),
+    grain: makeMat('grain', '#e6c368'),
+    burst: makeMat('burst', '#ffb44a', { emissive: '#ff7a10', alpha: 0.9, noLight: true, twoSided: true }),
+    iceRing: makeMat('iceRing', '#8fe6ff', { emissive: '#38c8ec', alpha: 0.85, noLight: true, twoSided: true })
+  };
+
+  // ================================================================
+  // 音效（WebAudio 合成，无外部资源）
+  // ================================================================
+  var audioCtx = null;
+  function tone(freq, dur, type, vol, slide) {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      var o = audioCtx.createOscillator();
+      var g = audioCtx.createGain();
+      o.type = type || 'sine';
+      o.frequency.value = freq;
+      if (slide) o.frequency.exponentialRampToValueAtTime(slide, audioCtx.currentTime + dur);
+      g.gain.setValueAtTime(vol || 0.05, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+      o.connect(g);
+      g.connect(audioCtx.destination);
+      o.start();
+      o.stop(audioCtx.currentTime + dur);
+    } catch (e) {}
+  }
+  var sfx = {
+    shoot: function () { tone(760, 0.09, 'triangle', 0.035, 260); },
+    hit: function () { tone(180, 0.08, 'square', 0.04, 120); },
+    coin: function () { tone(880, 0.12, 'sine', 0.05, 1320); },
+    hurt: function () { tone(140, 0.2, 'sawtooth', 0.05, 80); },
+    build: function () { tone(420, 0.25, 'triangle', 0.05, 640); },
+    crash: function () { tone(90, 0.4, 'sawtooth', 0.06, 40); },
+    wave: function () { tone(220, 0.4, 'sawtooth', 0.04, 330); }
+  };
+
+  // ================================================================
+  // 地面与装饰
+  // ================================================================
+  var ground = B.MeshBuilder.CreateGround('ground', { width: 90, height: 90, subdivisions: 2 }, scene);
+  ground.material = MAT.grass;
+
+  // 圆形边界
+  var arena = B.MeshBuilder.CreateTorus('arena', { diameter: WORLD_RADIUS * 2, thickness: 0.4, tessellation: 64 }, scene);
+  arena.material = MAT.stone;
+  arena.position.y = 0.2;
+  shadows.addShadowCaster(arena);
+
+  // 路径
+  var path1 = B.MeshBuilder.CreateGround('path1', { width: 2.4, height: 20 }, scene);
+  path1.material = MAT.path;
+  path1.position.set(0, 0.02, 0);
+  var path2 = B.MeshBuilder.CreateGround('path2', { width: 20, height: 2.4 }, scene);
+  path2.material = MAT.path;
+  path2.position.set(0, 0.02, 0);
+
+  // 围栏
+  for (var i = 0; i < 28; i++) {
+    var ang = i / 28 * Math.PI * 2;
+    var fence = B.MeshBuilder.CreateBox('fence', { width: 0.3, height: 1.0, depth: 0.3 }, scene);
+    fence.material = MAT.wood;
+    fence.position.set(Math.cos(ang) * WORLD_RADIUS, 0.5, Math.sin(ang) * WORLD_RADIUS);
+    fence.rotation.y = -ang;
+    shadows.addShadowCaster(fence);
+  }
+
+  // 树和岩石
+  for (var ti = 0; ti < 26; ti++) {
+    var ta = rand(0, Math.PI * 2);
+    var tr = rand(WORLD_RADIUS - 2, WORLD_RADIUS - 4);
+    if (Math.random() < 0.6) {
+      var trunk = B.MeshBuilder.CreateCylinder('trunk', { height: 1.6, diameter: 0.3, tessellation: 6 }, scene);
+      trunk.material = MAT.woodDark;
+      trunk.position.set(Math.cos(ta) * tr, 0.8, Math.sin(ta) * tr);
+      var leaves = B.MeshBuilder.CreateCylinder('leaves', { height: 2.2, diameterTop: 0.1, diameterBottom: 1.6, tessellation: 8 }, scene);
+      leaves.material = MAT.grassDark;
+      leaves.position.set(Math.cos(ta) * tr, 2.6, Math.sin(ta) * tr);
+      shadows.addShadowCaster(trunk);
+      shadows.addShadowCaster(leaves);
+    } else {
+      var rock = B.MeshBuilder.CreatePolyhedron('rock', { type: 2, size: 0.6 }, scene);
+      rock.material = MAT.stone;
+      rock.position.set(Math.cos(ta) * tr, 0.3, Math.sin(ta) * tr);
+      rock.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
+      shadows.addShadowCaster(rock);
+    }
+  }
+
+  // ================================================================
+  // 粒子
+  // ================================================================
+  var dustPS = new B.ParticleSystem('dust', 200, scene);
+  dustPS.particleTexture = null;
+  dustPS.emitterSize = new B.Vector2(0.4, 0.4);
+  dustPS.color1 = new B.Color4(0.85, 0.78, 0.6, 0.8);
+  dustPS.color2 = new B.Color4(0.7, 0.62, 0.5, 0.6);
+  dustPS.colorDead = new B.Color4(0.6, 0.55, 0.45, 0);
+  dustPS.minSize = 0.1;
+  dustPS.maxSize = 0.3;
+  dustPS.minLifeTime = 0.3;
+  dustPS.maxLifeTime = 0.8;
+  dustPS.emitRate = 200;
+  dustPS.direction1 = new B.Vector3(-1, 2, -1);
+  dustPS.direction2 = new B.Vector3(1, 4, 1);
+  dustPS.gravity = new B.Vector3(0, -6, 0);
+  dustPS.minEmitPower = 0.5;
+  dustPS.maxEmitPower = 1.5;
+  dustPS.blendMode = B.ParticleSystem.BLENDMODE_STANDARD;
+
+  var sparkPS = new B.ParticleSystem('spark', 300, scene);
+  sparkPS.particleTexture = null;
+  sparkPS.emitterSize = new B.Vector2(0.2, 0.2);
+  sparkPS.color1 = new B.Color4(1, 0.9, 0.5, 1);
+  sparkPS.color2 = new B.Color4(1, 0.6, 0.2, 0.9);
+  sparkPS.colorDead = new B.Color4(0.5, 0.2, 0.05, 0);
+  sparkPS.minSize = 0.06;
+  sparkPS.maxSize = 0.18;
+  sparkPS.minLifeTime = 0.15;
+  sparkPS.maxLifeTime = 0.5;
+  sparkPS.emitRate = 300;
+  sparkPS.direction1 = new B.Vector3(-3, 2, -3);
+  sparkPS.direction2 = new B.Vector3(3, 6, 3);
+  sparkPS.gravity = new B.Vector3(0, -10, 0);
+  sparkPS.minEmitPower = 1;
+  sparkPS.maxEmitPower = 4;
+  sparkPS.blendMode = B.ParticleSystem.BLENDMODE_ADD;
+
+  function burst(ps, pos, count) {
+    ps.emitter = pos;
+    ps.manualEmitCount = count || 20;
+  }
+
+  // ================================================================
+  // 血条/浮字
+  // ================================================================
+  function addBar(width) {
+    var bg = B.MeshBuilder.CreatePlane('barBg', { width: width + 0.12, height: 0.16 }, scene);
+    var fill = B.MeshBuilder.CreatePlane('barFill', { width: width, height: 0.1 }, scene);
+    bg.material = MAT.hpBar;
+    fill.material = MAT.hpBar;
+    bg.isPickable = false;
+    fill.isPickable = false;
+    bg.billboardMode = B.Mesh.BILLBOARDMODE_ALL;
+    fill.billboardMode = B.Mesh.BILLBOARDMODE_ALL;
+    fill.parent = bg;
+    fill.position.z = 0.01;
+    bg.scaling.y = 0.001;
+    return { bg: bg, fill: fill, mat: fill.material };
+  }
+  function placeBar(bar, x, y, z, ratio) {
+    bar.bg.position.set(x, y, z);
+    bar.bg.scaling.y = 1;
+    bar.fill.scaling.x = clamp(ratio, 0, 1);
+  }
+
+  var fxLayer = document.getElementById('fx');
+  function showFloater(text, worldPos, color, size) {
+    var v = new B.Vector3(worldPos.x, worldPos.y, worldPos.z);
+    B.Vector3.ProjectToRef(v, B.Matrix.Identity(), scene.getTransformMatrix(), engine.getRenderingCanvas().getBoundingClientRect(), function (screen) {
+      var el = document.createElement('div');
+      el.className = 'floater';
+      el.textContent = text;
+      el.style.color = color || '#fff';
+      el.style.fontSize = (size || 15) + 'px';
+      el.style.left = screen.x + 'px';
+      el.style.top = screen.y + 'px';
+      fxLayer.appendChild(el);
+      var start = performance.now();
+      function anim(now) {
+        var k = (now - start) / 900;
+        if (k >= 1) { el.remove(); return; }
+        el.style.transform = 'translate(-50%, -' + (k * 60) + 'px)';
+        el.style.opacity = 1 - k;
+        requestAnimationFrame(anim);
+      }
+      requestAnimationFrame(anim);
+    });
+  }
+
+  // ================================================================
+  // 建造点
+  // ================================================================
+  var pads = [];
+  function createPads() {
+    for (var i = 0; i < PAD_POSITIONS.length; i++) {
+      var x = PAD_POSITIONS[i][0], z = PAD_POSITIONS[i][1];
+      var root = new B.TransformNode('padRoot', scene);
+      root.position.set(x, 0, z);
+
+      var ring = B.MeshBuilder.CreateTorus('padRing', { diameter: 2.6, thickness: 0.12, tessellation: 32 }, scene);
+      ring.material = MAT.padRing;
+      ring.position.y = 0.08;
+      ring.parent = root;
+
+      var inner = B.MeshBuilder.CreateTorus('padInner', { diameter: 1.6, thickness: 0.08, tessellation: 24 }, scene);
+      inner.material = MAT.padRing;
+      inner.position.y = 0.08;
+      inner.parent = root;
+
+      var glow = B.MeshBuilder.CreateCylinder('padGlow', { diameter: 2.2, height: 1.6, tessellation: 20 }, scene);
+      glow.material = MAT.padGlow;
+      glow.position.y = 0.8;
+      glow.parent = root;
+      glow.scaling.y = 0.001;
+      glow.isPickable = false;
+
+      var marker = B.MeshBuilder.CreatePolyhedron('padMarker', { type: 1, size: 0.32 }, scene);
+      marker.material = MAT.goldHot;
+      marker.position.y = 2.05;
+      marker.parent = root;
+
+      var pad = {
+        index: i,
+        x: x,
+        z: z,
+        root: root,
+        ring: ring,
+        inner: inner,
+        glow: glow,
+        marker: marker,
+        built: null,
+        stayT: 0,
+        reopenCd: 0
+      };
+      root.metadata = { pad: pad };
+      pads.push(pad);
+    }
+  }
+  createPads();
+
+  // ================================================================
+  // 建筑
+  // ================================================================
+  var buildings = [];
+
+  function buildMeshForType(type, root) {
+    var mats = [];
+    var stoneMat = MAT.stone.clone('bStone');
+    var stoneDarkMat = MAT.stoneDark.clone('bStoneDark');
+    var woodMat = MAT.woodDark.clone('bWood');
+    mats.push(stoneMat, stoneDarkMat, woodMat);
+
+    function part(mesh, mat, x, y, z, castShadow) {
+      mesh.material = mat;
+      mesh.position.set(x, y, z);
+      mesh.parent = root;
+      mesh.isPickable = false;
+      if (castShadow) shadows.addShadowCaster(mesh);
+      return mesh;
+    }
+
+    if (type === 'arrow') {
+      part(B.MeshBuilder.CreateCylinder('bBase', { diameterTop: 1.55, diameterBottom: 1.85, height: 1.3, tessellation: 12 }, scene), stoneMat, 0, 0.65, 0, true);
+      part(B.MeshBuilder.CreateCylinder('bDeck', { diameter: 1.8, height: 0.18, tessellation: 12 }, scene), woodMat, 0, 1.38, 0, false);
+      part(B.MeshBuilder.CreateCylinder('bTop', { diameterTop: 1.05, diameterBottom: 1.35, height: 1.1, tessellation: 10 }, scene), stoneMat, 0, 2.0, 0, true);
+      var arrowRoofMat = MAT.roof.clone('bRoof');
+      var arrowFlagMat = MAT.robe.clone('bFlag');
+      mats.push(arrowRoofMat, arrowFlagMat);
+      part(B.MeshBuilder.CreateCylinder('bRoof', { diameterTop: 0, diameterBottom: 1.6, height: 0.95, tessellation: 10 }, scene), arrowRoofMat, 0, 3.02, 0, true);
+      part(B.MeshBuilder.CreateCylinder('bPole', { diameter: 0.05, height: 1.05, tessellation: 6 }, scene), woodMat, 0.3, 3.95, 0, false);
+      arrowFlagMat.backFaceCulling = false;
+      root.flag = part(B.MeshBuilder.CreatePlane('bFlag', { width: 0.55, height: 0.34 }, scene), arrowFlagMat, 0.58, 4.24, 0, false);
+      root.barY = 4.9;
+    } else if (type === 'ice') {
+      var iceMat = MAT.ice.clone('bIce');
+      var iceDeepMat = MAT.iceDeep.clone('bIceDeep');
+      mats.push(iceMat, iceDeepMat);
+      part(B.MeshBuilder.CreateCylinder('bBase', { diameterTop: 1.6, diameterBottom: 1.9, height: 0.5, tessellation: 14 }, scene), stoneDarkMat, 0, 0.25, 0, true);
+      part(B.MeshBuilder.CreateCylinder('bPad', { diameter: 1.5, height: 0.16, tessellation: 14 }, scene), iceMat, 0, 0.56, 0, false);
+      for (var ci = 0; ci < 3; ci++) {
+        var cAng = ci / 3 * Math.PI * 2;
+        var crystal = part(B.MeshBuilder.CreateCylinder('bCrystal', { diameterTop: 0, diameterBottom: 0.5, height: 2.0, tessellation: 6 }, scene), ci === 1 ? iceDeepMat : iceMat, Math.cos(cAng) * 0.34, 1.45, Math.sin(cAng) * 0.34, true);
+        crystal.rotation.set(Math.sin(cAng) * 0.12, cAng, Math.cos(cAng) * 0.12);
+      }
+      part(B.MeshBuilder.CreateCylinder('bCore', { diameterTop: 0, diameterBottom: 0.42, height: 3.0, tessellation: 6 }, scene), iceMat, 0, 1.55, 0, true);
+      root.barY = 3.4;
+    } else if (type === 'fire') {
+      var emberMat = MAT.ember.clone('bEmber');
+      mats.push(emberMat);
+      part(B.MeshBuilder.CreateCylinder('bBase', { diameterTop: 1.4, diameterBottom: 1.9, height: 1.1, tessellation: 10 }, scene), emberMat, 0, 0.55, 0, true);
+      part(B.MeshBuilder.CreateCylinder('bBowl', { diameterTop: 1.75, diameterBottom: 1.15, height: 0.55, tessellation: 12 }, scene), stoneMat, 0, 1.32, 0, true);
+      root.orb = part(B.MeshBuilder.CreateSphere('bOrb', { diameter: 0.85, segments: 12 }, scene), MAT.fire, 0, 1.95, 0, false);
+      root.flame = part(B.MeshBuilder.CreateCylinder('bFlame', { diameterTop: 0, diameterBottom: 0.55, height: 0.95, tessellation: 8 }, scene), MAT.fire, 0, 2.55, 0, false);
+      root.barY = 3.2;
+    } else if (type === 'bolt') {
+      var boltDarkMat = MAT.boltDark.clone('bBoltDark');
+      mats.push(boltDarkMat);
+      part(B.MeshBuilder.CreateCylinder('bBase', { diameterTop: 1.2, diameterBottom: 1.8, height: 0.9, tessellation: 6 }, scene), boltDarkMat, 0, 0.45, 0, true);
+      part(B.MeshBuilder.CreateCylinder('bSpire', { diameterTop: 0.3, diameterBottom: 1.15, height: 2.3, tessellation: 6 }, scene), stoneDarkMat, 0, 2.0, 0, true);
+      root.orb = part(B.MeshBuilder.CreateSphere('bOrb', { diameter: 0.62, segments: 10 }, scene), MAT.bolt, 0, 3.5, 0, false);
+      for (var bi = 0; bi < 3; bi++) {
+        var bAng = bi / 3 * Math.PI * 2;
+        var prong = part(B.MeshBuilder.CreateCylinder('bProng', { diameterTop: 0, diameterBottom: 0.16, height: 0.7, tessellation: 5 }, scene), MAT.bolt, Math.cos(bAng) * 0.34, 3.9, Math.sin(bAng) * 0.34, false);
+        prong.rotation.z = Math.cos(bAng) * 0.5;
+        prong.rotation.x = -Math.sin(bAng) * 0.5;
+      }
+      root.barY = 4.5;
+    } else if (type === 'barracks') {
+      var wallMat = MAT.wall.clone('bWall');
+      var barRoofMat = MAT.roofDark.clone('bRoof');
+      var barFlagMat = MAT.robe.clone('bFlag');
+      mats.push(wallMat, barRoofMat, barFlagMat);
+      part(B.MeshBuilder.CreateBox('bHouse', { width: 1.9, height: 1.1, depth: 1.6 }, scene), wallMat, 0, 0.55, 0, true);
+      var tent = part(B.MeshBuilder.CreateCylinder('bTent', { diameterTop: 0, diameterBottom: 2.5, height: 1.2, tessellation: 4 }, scene), barRoofMat, 0, 1.75, 0, true);
+      tent.rotation.y = Math.PI / 4;
+      part(B.MeshBuilder.CreateBox('bDoor', { width: 0.5, height: 0.8, depth: 0.06 }, scene), woodMat, 0, 0.4, 0.82, false);
+      part(B.MeshBuilder.CreateCylinder('bPole', { diameter: 0.05, height: 1.1, tessellation: 6 }, scene), woodMat, 1.05, 2.0, 0.7, false);
+      barFlagMat.backFaceCulling = false;
+      root.flag = part(B.MeshBuilder.CreatePlane('bFlag', { width: 0.62, height: 0.38 }, scene), barFlagMat, 1.35, 2.45, 0.7, false);
+      root.barY = 2.9;
+    } else {
+      var grainMat = MAT.grain.clone('bGrain');
+      var siloRoofMat = MAT.roofDark.clone('bRoof');
+      mats.push(grainMat, siloRoofMat);
+      part(B.MeshBuilder.CreateCylinder('bSilo', { diameterTop: 1.35, diameterBottom: 1.55, height: 2.0, tessellation: 14 }, scene), grainMat, 0, 1.0, 0, true);
+      part(B.MeshBuilder.CreateCylinder('bRoof', { diameterTop: 0, diameterBottom: 1.9, height: 0.95, tessellation: 12 }, scene), siloRoofMat, 0, 2.45, 0, true);
+      part(B.MeshBuilder.CreateTorus('bBand', { diameter: 1.6, thickness: 0.1, tessellation: 20 }, scene), woodMat, 0, 1.5, 0, false);
+      part(B.MeshBuilder.CreateBox('bDoor', { width: 0.55, height: 0.85, depth: 0.06 }, scene), woodMat, 0, 0.5, 0.78, false);
+      var sack = part(B.MeshBuilder.CreateSphere('bSack', { diameter: 0.52, segments: 8 }, scene), MAT.grain, 0.95, 0.28, 0.55, false);
+      sack.scaling.set(1, 0.85, 1);
+      root.barY = 3.4;
+    }
+
+    return { mats: mats };
+  }
+
+  function upgradeCostOf(b) {
+    return Math.round(BUILD_DEFS[b.type].cost * (0.65 + 0.55 * b.level));
+  }
+
+  function applyBuildingStats(b) {
+    var def = BUILD_DEFS[b.type];
+    var lv = b.level;
+    var oldMax = b.maxHp || def.hp;
+    var ratio = b.hp !== undefined ? clamp(b.hp / oldMax, 0, 1) : 1;
+    b.maxHp = Math.round(def.hp * Math.pow(1.25, lv - 1));
+    b.hp = Math.max(b.hp || 0, Math.round(b.maxHp * ratio));
+    b.range = def.range ? def.range * (1 + 0.08 * (lv - 1)) : 0;
+    b.dmg = def.dmg * Math.pow(1.35, lv - 1);
+    b.rate = def.rate ? def.rate * Math.pow(0.9, lv - 1) : 0;
+  }
+
+  function createBuilding(pad, typeKey) {
+    var type = typeKey || 'arrow';
+    var def = BUILD_DEFS[type];
+    var root = new B.TransformNode('building', scene);
+    root.position.set(pad.x, 0, pad.z);
+
+    var info = buildMeshForType(type, root);
+    // 建筑可点击，用于打开升级面板
+    root.getChildMeshes().forEach(function (mesh) { mesh.isPickable = true; });
+    var bar = addBar(1.6);
+
+    var b = {
+      pad: pad,
+      root: root,
+      type: type,
+      level: 1,
+      hp: def.hp,
+      maxHp: def.hp,
+      range: def.range,
+      dmg: def.dmg,
+      rate: def.rate,
+      alive: true,
+      dying: false,
+      dieT: 0,
+      spawnT: 0,
+      coinT: rand(0, 1.2),
+      cd: rand(0.3, 1.0),
+      soldierT: 1.2,
+      soldiers: [],
+      flash: 0,
+      mats: info.mats,
+      bar: bar,
+      barY: root.barY,
+      baseYaw: rand(-0.2, 0.2)
+    };
+    root.metadata = { building: b };
+    root.rotation.y = b.baseYaw;
+    root.scaling.setAll(0.01);
+    pad.built = b;
+    placeBar(bar, pad.x, root.barY, pad.z, 1);
+
+    buildings.push(b);
+
+    // 把站在建造点上的玩家轻轻推开，避免被建筑挡住
+    var pdx = P.root.position.x - pad.x;
+    var pdz = P.root.position.z - pad.z;
+    var pd = Math.hypot(pdx, pdz);
+    var pushR = 2.3;
+    if (pd < pushR) {
+      var pAng = pd > 0.02 ? Math.atan2(pdx, pdz) : 0;
+      P.root.position.x = pad.x + Math.sin(pAng) * pushR;
+      P.root.position.z = pad.z + Math.cos(pAng) * pushR;
+    }
+
+    var p = new B.Vector3(pad.x, 0.2, pad.z);
+    burst(dustPS, p, 26);
+    showFloater(def.name + ' 建成', new B.Vector3(pad.x, root.barY, pad.z), '#ffe08a', 16);
+    sfx.build();
+    return b;
+  }
+
+  function destroyBuilding(b) {
+    if (b.dying) return;
+    if (activeBuilding === b) closeMenus();
+    b.alive = false;
+    b.dying = true;
+    b.dieT = 0;
+  }
+
+  // ================================================================
+  // 防御塔攻击与士兵
+  // ================================================================
+  var towerShots = [];
+  var soldiers = [];
+
+  function towerTop(b) {
+    return new B.Vector3(b.root.position.x, Math.max(1.6, b.barY - 1.0), b.root.position.z);
+  }
+
+  function buildingAttack(b, foe) {
+    if (b.type === 'arrow') spawnTowerShot(b, foe, 'arrow');
+    else if (b.type === 'fire') spawnTowerShot(b, foe, 'fire');
+    else if (b.type === 'ice') icePulse(b);
+    else if (b.type === 'bolt') boltChain(b, foe);
+  }
+
+  function spawnTowerShot(b, foe, kind) {
+    var root = new B.TransformNode('towerShot', scene);
+    root.position.copyFrom(towerTop(b));
+
+    var core = B.MeshBuilder.CreateSphere('shotCore', { diameter: kind === 'fire' ? 0.42 : 0.26, segments: 8 }, scene);
+    core.material = kind === 'fire' ? MAT.fire : MAT.iceDeep;
+    core.isPickable = false;
+    core.parent = root;
+
+    var halo = B.MeshBuilder.CreateSphere('shotHalo', { diameter: kind === 'fire' ? 0.82 : 0.52, segments: 8 }, scene);
+    halo.material = MAT.burst;
+    halo.isPickable = false;
+    halo.parent = root;
+
+    towerShots.push({ root: root, target: foe, kind: kind, dmg: b.dmg, speed: 20, life: 2.2 });
+  }
+
+  function updateTowerShots(dt) {
+    for (var i = towerShots.length - 1; i >= 0; i--) {
+      var s = towerShots[i];
+      s.life -= dt;
+      if (s.life <= 0 || !s.target || s.target.dying) {
+        s.root.dispose();
+        towerShots.splice(i, 1);
+        continue;
+      }
+      var aim = new B.Vector3(s.target.pos.x, 1.0, s.target.pos.z);
+      var delta = aim.subtract(s.root.position);
+      var dist = delta.length();
+      var step = s.speed * dt;
+      if (dist <= Math.max(0.5, step)) {
+        if (s.kind === 'fire') explodeFire(aim, 2.3, s.dmg, null);
+        else damageEnemy(s.target, s.dmg, delta.x / (dist || 1), delta.z / (dist || 1));
+        s.root.dispose();
+        towerShots.splice(i, 1);
+        continue;
+      }
+      delta.normalize();
+      s.root.position.addInPlace(delta.scale(step));
+    }
+  }
+
+  function icePulse(b) {
+    var radius = b.range;
+    for (var i = 0; i < enemies.length; i++) {
+      var e = enemies[i];
+      if (e.dying) continue;
+      var d = Math.hypot(e.pos.x - b.root.position.x, e.pos.z - b.root.position.z);
+      if (d > radius) continue;
+      damageEnemy(e, b.dmg, (e.pos.x - b.root.position.x) / (d || 1), (e.pos.z - b.root.position.z) / (d || 1));
+      e.slowT = Math.max(e.slowT, 2.0 + b.level * 0.25);
+    }
+    var ring = B.MeshBuilder.CreateTorus('iceRingFx', { diameter: 1, thickness: 0.14, tessellation: 40 }, scene);
+    ring.material = MAT.iceRing;
+    ring.isPickable = false;
+    ring.position.set(b.root.position.x, 0.25, b.root.position.z);
+    addTransient(ring, 0.55, function (mesh, k) {
+      mesh.scaling.setAll(radius * 2 * (0.12 + k));
+      mesh.visibility = 1 - k;
+    });
+  }
+
+  function boltChain(b, foe) {
+    var targets = [foe];
+    var maxLinks = b.level >= 3 ? 3 : 2;
+    var last = foe;
+    for (var n = 1; n < maxLinks; n++) {
+      var next = null;
+      var bestD = 5.5;
+      for (var i = 0; i < enemies.length; i++) {
+        var e = enemies[i];
+        if (e.dying || targets.indexOf(e) >= 0) continue;
+        var d = Math.hypot(e.pos.x - last.pos.x, e.pos.z - last.pos.z);
+        if (d < bestD) { bestD = d; next = e; }
+      }
+      if (!next) break;
+      targets.push(next);
+      last = next;
+    }
+
+    var points = [towerTop(b)];
+    for (var k = 0; k < targets.length; k++) {
+      points.push(new B.Vector3(targets[k].pos.x, 1.05, targets[k].pos.z));
+      damageEnemy(targets[k], b.dmg * Math.pow(0.82, k), 0, 0);
+    }
+
+    var line = B.MeshBuilder.CreateLines('boltFx', { points: points }, scene);
+    line.color = new B.Color3(0.72, 0.55, 1);
+    line.isPickable = false;
+    addTransient(line, 0.22, function (mesh, kk) { mesh.alpha = 1 - kk; });
+  }
+
+  // 火焰爆炸：范围伤害并附加灼烧
+  function explodeFire(pos, radius, dmg, skip) {
+    for (var i = 0; i < enemies.length; i++) {
+      var e = enemies[i];
+      if (e.dying || e === skip) continue;
+      var d = Math.hypot(e.pos.x - pos.x, e.pos.z - pos.z);
+      if (d > radius) continue;
+      damageEnemy(e, dmg, (e.pos.x - pos.x) / (d || 1), (e.pos.z - pos.z) / (d || 1));
+      e.burnT = Math.max(e.burnT, 2.4);
+      e.burnDps = Math.max(e.burnDps, 4 + dmg * 0.12);
+    }
+    burst(sparkPS, pos, 16);
+    var ball = B.MeshBuilder.CreateSphere('fireBurst', { diameter: 1, segments: 10 }, scene);
+    ball.material = MAT.burst;
+    ball.isPickable = false;
+    ball.position.copyFrom(pos);
+    addTransient(ball, 0.34, function (mesh, k) {
+      mesh.scaling.setAll(radius * (0.35 + k * 1.1));
+      mesh.visibility = 1 - k;
+    });
+  }
+
+  function spawnSoldier(b) {
+    var root = new B.TransformNode('soldier', scene);
+    var bodyMat = makeMat('soldierBody', '#3f6fd8', { emissive: '#0b1c46' });
+    var helmMat = makeMat('soldierHelm', '#c8d4e6');
+
+    var body = B.MeshBuilder.CreateCapsule('sBody', { height: 0.8, radius: 0.24, tessellation: 8 }, scene);
+    body.material = bodyMat;
+    body.position.y = 0.45;
+    body.parent = root;
+    shadows.addShadowCaster(body);
+
+    var head = B.MeshBuilder.CreateSphere('sHead', { diameter: 0.4, segments: 8 }, scene);
+    head.material = helmMat;
+    head.position.y = 1.02;
+    head.parent = root;
+
+    var spear = B.MeshBuilder.CreateCylinder('sSpear', { height: 1.3, diameter: 0.05, tessellation: 6 }, scene);
+    spear.material = MAT.wood;
+    spear.position.set(0.28, 0.7, 0.1);
+    spear.rotation.z = -0.25;
+    spear.isPickable = false;
+    spear.parent = root;
+
+    var s = {
+      root: root,
+      bodyMat: bodyMat,
+      helmMat: helmMat,
+      owner: b,
+      pos: new B.Vector3(b.root.position.x + rand(-1.4, 1.4), 0, b.root.position.z + rand(-1.4, 1.4)),
+      yaw: 0,
+      life: 26,
+      atkCd: rand(0.2, 0.9),
+      bob: Math.random() * 6.28,
+      dead: false
+    };
+    root.position.set(s.pos.x, 0, s.pos.z);
+    soldiers.push(s);
+    b.soldiers.push(s);
+  }
+
+  function updateSoldiers(dt) {
+    for (var i = soldiers.length - 1; i >= 0; i--) {
+      var s = soldiers[i];
+      if (s.dead) { soldiers.splice(i, 1); continue; }
+
+      s.life -= dt;
+      if (s.life <= 0 || !s.owner.alive || s.owner.dying) {
+        s.root.dispose();
+        s.bodyMat.dispose();
+        s.helmMat.dispose();
+        s.dead = true;
+        continue;
+      }
+
+      var foe = nearestEnemy(s.pos, 15);
+      var speed = 4.4;
+      var moving = false;
+
+      if (foe) {
+        var dx = foe.pos.x - s.pos.x;
+        var dz = foe.pos.z - s.pos.z;
+        var d = Math.hypot(dx, dz) || 1;
+        s.yaw = Math.atan2(dx, dz);
+        if (d > 1.35) {
+          s.pos.x += dx / d * speed * dt;
+          s.pos.z += dz / d * speed * dt;
+          moving = true;
+        } else {
+          s.atkCd -= dt;
+          if (s.atkCd <= 0) {
+            s.atkCd = 0.95;
+            damageEnemy(foe, 9 + s.owner.level * 3, dx / d, dz / d);
+          }
+        }
+      } else {
+        var hx = s.owner.root.position.x - s.pos.x;
+        var hz = s.owner.root.position.z - s.pos.z;
+        var hd = Math.hypot(hx, hz) || 1;
+        if (hd > 2.2) {
+          s.pos.x += hx / hd * speed * 0.8 * dt;
+          s.pos.z += hz / hd * speed * 0.8 * dt;
+          s.yaw = Math.atan2(hx, hz);
+          moving = true;
+        }
+      }
+
+      s.bob += dt * (moving ? 12 : 3);
+      s.root.position.set(s.pos.x, Math.abs(Math.sin(s.bob)) * (moving ? 0.08 : 0.02), s.pos.z);
+      s.root.rotation.y = s.yaw;
+    }
+  }
+
+  // ================================================================
+  // 敌人
+  // ================================================================
+  var enemies = [];
+  var squads = [];
+
+  function nearestEnemy(pos, maxDist) {
+    var best = null;
+    var bestD = maxDist;
+    for (var i = 0; i < enemies.length; i++) {
+      var e = enemies[i];
+      if (e.dying) continue;
+      var d = Math.hypot(e.pos.x - pos.x, e.pos.z - pos.z);
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    return best;
+  }
+
+  function damageEnemy(e, dmg, dirX, dirZ, silent) {
+    if (e.dying) return;
+    e.hp -= dmg;
+    e.flash = 0.11;
+    e.vel.x += dirX * (silent ? 0.5 : 4.2);
+    e.vel.z += dirZ * (silent ? 0.5 : 4.2);
+
+    if (!silent) {
+      showFloater('-' + Math.round(dmg), new B.Vector3(e.pos.x, 1.9, e.pos.z), '#fff3b0', 16 + Math.min(6, dmg / 8));
+      burst(sparkPS, new B.Vector3(e.pos.x, 1.0, e.pos.z), 8);
+    }
+
+    if (e.hp <= 0) {
+      e.dying = true;
+      e.dieT = 0;
+      state.kills++;
+      state.coins += 3;
+      if (!silent) {
+        showFloater('+3 金币', new B.Vector3(e.pos.x, 2.3, e.pos.z), '#ffd35e', 15);
+        sfx.coin();
+      }
+      gainXp(1);
+    }
+    updateHud();
+  }
+
+  function spawnEnemy(squad) {
+    var ang = Math.random() * Math.PI * 2;
+    var pos = new B.Vector3(Math.cos(ang) * (WORLD_RADIUS - 1), 0, Math.sin(ang) * (WORLD_RADIUS - 1));
+
+    var root = new B.TransformNode('enemy', scene);
+    root.position.copyFrom(pos);
+
+    var bodyMat = MAT.enemy.clone('eBody');
+    var headMat = MAT.enemyHead.clone('eHead');
+
+    var body = B.MeshBuilder.CreateCapsule('eBody', { height: 1.0, radius: 0.36, tessellation: 10 }, scene);
+    body.material = bodyMat;
+    body.position.y = 0.62;
+    body.parent = root;
+    shadows.addShadowCaster(body);
+
+    var head = B.MeshBuilder.CreateSphere('eHead', { diameter: 0.55, segments: 10 }, scene);
+    head.material = headMat;
+    head.position.y = 1.35;
+    head.parent = root;
+    shadows.addShadowCaster(head);
+
+    var hornL = B.MeshBuilder.CreateCylinder('hornL', { height: 0.3, diameterTop: 0, diameterBottom: 0.12, tessellation: 5 }, scene);
+    hornL.material = MAT.gold;
+    hornL.position.set(-0.22, 1.68, 0);
+    hornL.rotation.z = 0.4;
+    hornL.parent = root;
+
+    var hornR = B.MeshBuilder.CreateCylinder('hornR', { height: 0.3, diameterTop: 0, diameterBottom: 0.12, tessellation: 5 }, scene);
+    hornR.material = MAT.gold;
+    hornR.position.set(0.22, 1.68, 0);
+    hornR.rotation.z = -0.4;
+    hornR.parent = root;
+
+    var eyeMat = makeMat('eEye', '#ff3a3a', { emissive: '#ff3a3a' });
+    var eyeL = B.MeshBuilder.CreateSphere('eyeL', { diameter: 0.09, segments: 5 }, scene);
+    eyeL.material = eyeMat;
+    eyeL.position.set(-0.12, 1.4, 0.24);
+    eyeL.parent = root;
+    var eyeR = B.MeshBuilder.CreateSphere('eyeR', { diameter: 0.09, segments: 5 }, scene);
+    eyeR.material = eyeMat;
+    eyeR.position.set(0.12, 1.4, 0.24);
+    eyeR.parent = root;
+
+    var bar = addBar(0.9);
+    placeBar(bar, pos.x, 2.1, pos.z, 1);
+
+    var e = {
+      root: root,
+      body: body,
+      head: head,
+      bodyMat: bodyMat,
+      headMat: headMat,
+      bar: bar,
+      pos: pos,
+      yaw: 0,
+      vel: new B.Vector3(0, 0, 0),
+      hp: 40,
+      maxHp: 40,
+      speed: rand(2.65, 3.5),
+      squad: squad,
+      state: 'chase',
+      atkCd: rand(0.2, 1.0),
+      lunge: 0,
+      flash: 0,
+      slowT: 0,
+      burnT: 0,
+      burnDps: 0,
+      burnAcc: 0,
+      phase: Math.random() * 6.28,
+      dying: false,
+      dieT: 0
+    };
+    enemies.push(e);
+    squad.members.push(e);
+    return e;
+  }
+
+  function squadTargetPos(squad) {
+    if (!squad) return P.root.position;
+    if (squad.targetBuilding && squad.targetBuilding.alive && !squad.targetBuilding.dying) {
+      return squad.targetBuilding.root.position;
+    }
+    return P.root.position;
+  }
+
+  function spawnWave() {
+    var count = 4 + state.wave * 2;
+    var targetB = null;
+    var candidates = buildings.filter(function (b) { return b.alive && !b.dying; });
+    if (candidates.length) targetB = candidates[Math.floor(Math.random() * candidates.length)];
+
+    var squad = { members: [], targetBuilding: targetB };
+    squads.push(squad);
+
+    for (var i = 0; i < count; i++) spawnEnemy(squad);
+    state.wave++;
+    state.waveActive = true;
+    sfx.wave();
+    showBanner('第 ' + state.wave + ' 波', count + ' 个怪物来袭');
+    updateHud();
+  }
+
+  // ================================================================
+  // 玩家（骑马射箭）
+  // ================================================================
+  var P = {
+    root: null,
+    rider: null,
+    arm: null,
+    bow: null,
+    horseLegs: [],
+    pos: new B.Vector3(0, 0, 6),
+    yaw: Math.PI,
+    speed: 8.8,
+    hpRegen: 0,
+    attackCd: 0,
+    drawT: -1,
+    arrowFired: false,
+    shotTarget: null,
+    bob: 0
+  };
+  var lockTarget = null;
+
+  function buildPlayer() {
+    var root = new B.TransformNode('player', scene);
+    root.position.set(P.pos.x, 0, P.pos.z);
+    var i, m;
+
+    // 战马：身体、脖颈、头部与四肢都朝向局部 +Z
+    var horseBody = B.MeshBuilder.CreateCapsule('horseBody', { height: 1.85, radius: 0.43, tessellation: 12 }, scene);
+    horseBody.material = MAT.horse;
+    horseBody.position.set(0, 0.96, -0.05);
+    horseBody.rotation.x = Math.PI / 2;
+    horseBody.parent = root;
+
+    var horseNeck = B.MeshBuilder.CreateCylinder('horseNeck', { height: 0.95, diameterTop: 0.38, diameterBottom: 0.58, tessellation: 10 }, scene);
+    horseNeck.material = MAT.horse;
+    horseNeck.position.set(0, 1.43, 0.62);
+    horseNeck.rotation.x = 0.42;
+    horseNeck.parent = root;
+
+    var horseHead = B.MeshBuilder.CreateBox('horseHead', { width: 0.44, height: 0.48, depth: 0.72 }, scene);
+    horseHead.material = MAT.horse;
+    horseHead.position.set(0, 1.77, 1.03);
+    horseHead.rotation.x = -0.18;
+    horseHead.parent = root;
+
+    var muzzle = B.MeshBuilder.CreateBox('muzzle', { width: 0.38, height: 0.3, depth: 0.42 }, scene);
+    muzzle.material = MAT.horseDark;
+    muzzle.position.set(0, 1.59, 1.39);
+    muzzle.parent = root;
+
+    for (i = 0; i < 2; i++) {
+      var side = i === 0 ? -1 : 1;
+      var ear = B.MeshBuilder.CreateCylinder('horseEar', { height: 0.34, diameterTop: 0, diameterBottom: 0.15, tessellation: 6 }, scene);
+      ear.material = MAT.horse;
+      ear.position.set(side * 0.14, 2.09, 0.91);
+      ear.rotation.z = side * -0.18;
+      ear.parent = root;
+
+      var horseEye = B.MeshBuilder.CreateSphere('horseEye', { diameter: 0.08, segments: 6 }, scene);
+      horseEye.material = MAT.dark;
+      horseEye.position.set(side * 0.23, 1.84, 1.19);
+      horseEye.parent = root;
+    }
+
+    var mane = B.MeshBuilder.CreateBox('mane', { width: 0.13, height: 0.86, depth: 0.2 }, scene);
+    mane.material = MAT.horseDark;
+    mane.position.set(0, 1.55, 0.43);
+    mane.rotation.x = 0.42;
+    mane.parent = root;
+
+    var tail = B.MeshBuilder.CreateCylinder('tail', { height: 0.9, diameterTop: 0.09, diameterBottom: 0.2, tessellation: 8 }, scene);
+    tail.material = MAT.horseDark;
+    tail.position.set(0, 0.98, -1.0);
+    tail.rotation.x = -0.75;
+    tail.parent = root;
+
+    var saddle = B.MeshBuilder.CreateBox('saddle', { width: 0.96, height: 0.18, depth: 0.86 }, scene);
+    saddle.material = MAT.cape;
+    saddle.position.set(0, 1.39, -0.08);
+    saddle.parent = root;
+
+    var saddleTrim = B.MeshBuilder.CreateBox('saddleTrim', { width: 1.0, height: 0.07, depth: 0.9 }, scene);
+    saddleTrim.material = MAT.gold;
+    saddleTrim.position.set(0, 1.31, -0.08);
+    saddleTrim.parent = root;
+
+    for (i = 0; i < 4; i++) {
+      var legSide = i % 2 === 0 ? -1 : 1;
+      var legZ = i < 2 ? 0.57 : -0.62;
+      var legPivot = new B.TransformNode('horseLeg', scene);
+      legPivot.parent = root;
+      legPivot.position.set(legSide * 0.29, 0.9, legZ);
+
+      var leg = B.MeshBuilder.CreateCylinder('leg', { height: 0.82, diameter: 0.17, tessellation: 8 }, scene);
+      leg.material = MAT.horse;
+      leg.position.y = -0.39;
+      leg.parent = legPivot;
+
+      var hoof = B.MeshBuilder.CreateBox('hoof', { width: 0.22, height: 0.16, depth: 0.3 }, scene);
+      hoof.material = MAT.hoof;
+      hoof.position.set(0, -0.82, 0.05);
+      hoof.parent = legPivot;
+      P.horseLegs.push(legPivot);
+    }
+
+    // 骑手整体抬高到马鞍上，保留原有的小国王造型
+    var rider = new B.TransformNode('rider', scene);
+    rider.parent = root;
+    rider.position.y = 1.12;
+
+    var cape = B.MeshBuilder.CreateBox('cape', { width: 0.56, height: 0.72, depth: 0.1 }, scene);
+    cape.material = MAT.cape;
+    cape.position.set(0, 0.66, -0.24);
+    cape.parent = rider;
+    cape.rotation.x = -0.08;
+
+    var body = B.MeshBuilder.CreateCapsule('pbody', { height: 0.98, radius: 0.33, tessellation: 12 }, scene);
+    body.material = MAT.robe;
+    body.position.y = 0.62;
+    body.parent = rider;
+
+    var belt = B.MeshBuilder.CreateTorus('belt', { diameter: 0.68, thickness: 0.1, tessellation: 24 }, scene);
+    belt.material = MAT.gold;
+    belt.position.y = 0.66;
+    belt.parent = rider;
+
+    for (i = 0; i < 2; i++) {
+      var riderLeg = B.MeshBuilder.CreateBox('riderLeg', { width: 0.2, height: 0.66, depth: 0.25 }, scene);
+      riderLeg.material = MAT.robe;
+      riderLeg.position.set(i === 0 ? -0.36 : 0.36, 0.31, 0.04);
+      riderLeg.rotation.z = i === 0 ? -0.24 : 0.24;
+      riderLeg.parent = rider;
+    }
+
+    var head = B.MeshBuilder.CreateSphere('phead', { diameter: 0.54, segments: 12 }, scene);
+    head.material = MAT.skin;
+    head.position.y = 1.4;
+    head.parent = rider;
+
+    var eyeGeoPos = [[-0.11, 1.44, 0.21], [0.11, 1.44, 0.21]];
+    for (i = 0; i < 2; i++) {
+      m = B.MeshBuilder.CreateSphere('eye', { diameter: 0.1, segments: 6 }, scene);
+      m.material = MAT.dark;
+      m.position.set(eyeGeoPos[i][0], eyeGeoPos[i][1], eyeGeoPos[i][2]);
+      m.parent = rider;
+    }
+
+    var crown = B.MeshBuilder.CreateCylinder('crown', { height: 0.17, diameterTop: 0.42, diameterBottom: 0.31, tessellation: 12 }, scene);
+    crown.material = MAT.gold;
+    crown.position.y = 1.74;
+    crown.parent = rider;
+
+    for (i = 0; i < 5; i++) {
+      var a = (i / 5) * Math.PI * 2;
+      var spike = B.MeshBuilder.CreateCylinder('crownSpike', { height: 0.2, diameterTop: 0, diameterBottom: 0.1, tessellation: 6 }, scene);
+      spike.material = MAT.goldHot;
+      spike.position.set(Math.cos(a) * 0.17, 1.88, Math.sin(a) * 0.17);
+      spike.parent = rider;
+    }
+
+    var gem = B.MeshBuilder.CreateSphere('gem', { diameter: 0.12, segments: 8 }, scene);
+    gem.material = MAT.robeTrim;
+    gem.position.set(0, 1.75, 0.19);
+    gem.parent = rider;
+
+    // 持弓手臂与弓弦，攻击时做拉弓、放箭动作
+    var arm = new B.TransformNode('bowArm', scene);
+    arm.parent = rider;
+    arm.position.set(0.38, 0.98, 0.12);
+
+    var hand = B.MeshBuilder.CreateSphere('hand', { diameter: 0.16, segments: 6 }, scene);
+    hand.material = MAT.skin;
+    hand.parent = arm;
+
+    var bowPoints = [];
+    for (var i = 0; i <= 10; i++) {
+      var bowAngle = -1.1 + i / 10 * 2.2;
+      bowPoints.push(new B.Vector3(Math.cos(bowAngle) * 0.24, Math.sin(bowAngle) * 0.56, 0.2));
+    }
+    var bow = B.MeshBuilder.CreateTube('bow', { path: bowPoints, radius: 0.035, tessellation: 8 }, scene);
+    bow.material = MAT.woodDark;
+    bow.parent = arm;
+
+    var bowString = B.MeshBuilder.CreateCylinder('bowString', { height: 1.0, diameter: 0.018, tessellation: 5 }, scene);
+    bowString.material = MAT.robeTrim;
+    bowString.position.set(0.109, 0, 0.2);
+    bowString.parent = arm;
+
+    var drawHand = B.MeshBuilder.CreateSphere('drawHand', { diameter: 0.15, segments: 6 }, scene);
+    drawHand.material = MAT.skin;
+    drawHand.position.set(-0.66, 0.96, 0.32);
+    drawHand.parent = rider;
+
+    arm.rotation.z = -0.15;
+    arm.rotation.x = -0.25;
+
+    shadows.addShadowCaster(horseBody);
+    shadows.addShadowCaster(horseHead);
+    shadows.addShadowCaster(body);
+    shadows.addShadowCaster(head);
+    shadows.addShadowCaster(crown);
+
+    P.root = root;
+    P.rider = rider;
+    P.arm = arm;
+    P.bow = bow;
+  }
+  buildPlayer();
+
+  // ================================================================
+  // 箭矢
+  // ================================================================
+  var arrows = [];
+
+  function spawnArrow(target, sideOffset) {
+    if (!target || target.dying) return;
+
+    var off = sideOffset || 0;
+    var start = new B.Vector3(
+      P.root.position.x + Math.sin(P.yaw) * 0.55 + Math.cos(P.yaw) * off,
+      P.root.position.y + 2.15,
+      P.root.position.z + Math.cos(P.yaw) * 0.55 - Math.sin(P.yaw) * off
+    );
+    var aim = new B.Vector3(target.pos.x, 1.05, target.pos.z);
+    var root = new B.TransformNode('arrow', scene);
+    root.position.copyFrom(start);
+
+    var shaft = B.MeshBuilder.CreateCylinder('arrowShaft', { height: 0.82, diameter: 0.035, tessellation: 6 }, scene);
+    shaft.material = MAT.woodDark;
+    shaft.rotation.x = Math.PI / 2;
+    shaft.parent = root;
+    shaft.isPickable = false;
+
+    var tip = B.MeshBuilder.CreateCylinder('arrowTip', { height: 0.2, diameterTop: 0, diameterBottom: 0.11, tessellation: 5 }, scene);
+    tip.material = MAT.arrow;
+    tip.rotation.x = Math.PI / 2;
+    tip.position.z = 0.49;
+    tip.parent = root;
+    tip.isPickable = false;
+
+    var fletch = B.MeshBuilder.CreateBox('arrowFletch', { width: 0.18, height: 0.035, depth: 0.2 }, scene);
+    fletch.material = MAT.robeTrim;
+    fletch.position.z = -0.35;
+    fletch.parent = root;
+    fletch.isPickable = false;
+
+    root.lookAt(aim);
+    arrows.push({
+      root: root,
+      target: target,
+      speed: 24,
+      life: 1.8,
+      dmg: 26 + Math.floor(Math.random() * 9)
+    });
+  }
+
+  // 按玩家等级一次射出多发箭矢，优先分配给最近的敌人
+  function fireVolley(fallback) {
+    var n = arrowCount();
+    var pool = [];
+    for (var i = 0; i < enemies.length; i++) {
+      var e = enemies[i];
+      if (e.dying) continue;
+      var d = Math.hypot(e.pos.x - P.root.position.x, e.pos.z - P.root.position.z);
+      if (d <= 14) pool.push({ e: e, d: d });
+    }
+    pool.sort(function (a, b) { return a.d - b.d; });
+
+    if (!pool.length) {
+      if (fallback) spawnArrow(fallback, 0);
+      return;
+    }
+    for (var k = 0; k < n; k++) {
+      spawnArrow(pool[k % pool.length].e, (k - (n - 1) / 2) * 0.42);
+    }
+    sfx.shoot();
+  }
+
+  function updateArrows(dt) {
+    for (var i = arrows.length - 1; i >= 0; i--) {
+      var arrow = arrows[i];
+      arrow.life -= dt;
+      if (arrow.life <= 0 || !arrow.target || arrow.target.dying) {
+        arrow.root.dispose();
+        arrows.splice(i, 1);
+        continue;
+      }
+
+      var aim = new B.Vector3(arrow.target.pos.x, 1.05, arrow.target.pos.z);
+      var delta = aim.subtract(arrow.root.position);
+      var dist = delta.length();
+      var step = arrow.speed * dt;
+      if (dist <= Math.max(0.5, step)) {
+        var horizontalLen = Math.hypot(delta.x, delta.z) || 1;
+        var primary = arrow.target;
+        var hitPos = new B.Vector3(primary.pos.x, 1.0, primary.pos.z);
+        damageEnemy(primary, arrow.dmg, delta.x / horizontalLen, delta.z / horizontalLen);
+        // 3 级起：火箭命中后溅射并灼烧周围敌人
+        if (state.level >= 3) {
+          explodeFire(hitPos, 1.7 + (state.level - 3) * 0.22, arrow.dmg * 0.5, primary);
+        }
+        state.shake = Math.min(0.5, state.shake + 0.12);
+        sfx.hit();
+        arrow.root.dispose();
+        arrows.splice(i, 1);
+        continue;
+      }
+
+      delta.normalize();
+      arrow.root.position.addInPlace(delta.scale(step));
+      arrow.root.lookAt(aim);
+    }
+  }
+
+  function arrowCount() {
+    return Math.min(5, state.level);
+  }
+
+  function gainXp(n) {
+    state.xp += n;
+    while (state.xp >= state.xpNeed) {
+      state.xp -= state.xpNeed;
+      state.level++;
+      state.xpNeed = Math.round(state.xpNeed * 1.45 + 2);
+      state.maxHp += 10;
+      state.hp = Math.min(state.maxHp, state.hp + 24);
+      onPlayerLevelUp();
+    }
+  }
+
+  function onPlayerLevelUp() {
+    if (state.level === 2) showBanner('升级 Lv.2', '箭矢数量 +1');
+    else if (state.level === 3) showBanner('升级 Lv.3', '解锁火焰箭 · 命中溅射灼烧');
+    else if (state.level === 4) showBanner('升级 Lv.4', '拉弓更快 · 箭矢 +1');
+    else showBanner('升级 Lv.' + state.level, '箭矢 ' + arrowCount() + ' 发 · 射速提升');
+    sfx.build();
+    burst(sparkPS, P.root.position.clone().add(new B.Vector3(0, 1.6, 0)), 26);
+    showFloater('Lv.' + state.level, P.root.position.clone().add(new B.Vector3(0, 3.2, 0)), '#8ff2ff', 20);
+  }
+
+  function playerAttack(target) {
+    P.drawT = 0;
+    P.arrowFired = false;
+    P.shotTarget = target;
+    P.attackCd = Math.max(0.26, 0.68 * Math.pow(0.88, state.level - 1));
+  }
+
+  // ================================================================
+  // 瞬态特效
+  // ================================================================
+  var transients = [];
+  function addTransient(mesh, dur, updater) {
+    transients.push({ mesh: mesh, t: 0, dur: dur, updater: updater });
+  }
+  function updateTransients(dt) {
+    for (var i = transients.length - 1; i >= 0; i--) {
+      var tr = transients[i];
+      tr.t += dt;
+      var k = Math.min(1, tr.t / tr.dur);
+      if (tr.updater) tr.updater(tr.mesh, k);
+      if (k >= 1) {
+        tr.mesh.dispose();
+        transients.splice(i, 1);
+      }
+    }
+  }
+
+  // ================================================================
+  // 输入
+  // ================================================================
+  var keys = {};
+  window.addEventListener('keydown', function (e) { keys[e.code] = true; });
+  window.addEventListener('keyup', function (e) { keys[e.code] = false; });
+
+  var joyVec = { x: 0, y: 0 };
+  var joyEl = document.getElementById('joy');
+  var knobEl = document.getElementById('knob');
+  var joyActive = false;
+  var joyTouchId = null;
+
+  function joyMove(touch) {
+    var rect = joyEl.getBoundingClientRect();
+    var cx = rect.left + rect.width / 2;
+    var cy = rect.top + rect.height / 2;
+    var dx = touch.clientX - cx;
+    var dy = touch.clientY - cy;
+    var maxR = rect.width / 2;
+    var d = Math.hypot(dx, dy);
+    if (d > maxR) { dx = dx / d * maxR; dy = dy / d * maxR; }
+    knobEl.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)';
+    joyVec.x = dx / maxR;
+    joyVec.y = -dy / maxR;
+  }
+
+  joyEl.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    joyActive = true;
+    joyTouchId = e.changedTouches[0].identifier;
+    joyMove(e.changedTouches[0]);
+  }, { passive: false });
+  window.addEventListener('touchmove', function (e) {
+    if (!joyActive) return;
+    for (var i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === joyTouchId) joyMove(e.changedTouches[i]);
+    }
+  }, { passive: false });
+  window.addEventListener('touchend', function (e) {
+    for (var i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === joyTouchId) {
+        joyActive = false;
+        joyTouchId = null;
+        joyVec.x = 0; joyVec.y = 0;
+        knobEl.style.transform = '';
+      }
+    }
+  });
+  // 鼠标支持（桌面端方便测试）
+  joyEl.addEventListener('mousedown', function (e) {
+    joyActive = true;
+    joyMove(e);
+  });
+  window.addEventListener('mousemove', function (e) {
+    if (joyActive) joyMove(e);
+  });
+  window.addEventListener('mouseup', function () {
+    if (joyActive) { joyActive = false; joyVec.x = 0; joyVec.y = 0; knobEl.style.transform = ''; }
+  });
+
+  // ================================================================
+  // UI
+  // ================================================================
+  var elCoins = document.getElementById('coins');
+  var elKills = document.getElementById('kills');
+  var elWave = document.getElementById('wave');
+  var elHpFill = document.getElementById('hpfill');
+  var elHpText = document.getElementById('hptext');
+  var elXpFill = document.getElementById('xpfill');
+
+  function updateHud() {
+    elCoins.textContent = Math.floor(state.coins);
+    elKills.textContent = state.kills;
+    elWave.textContent = state.wave;
+    elHpFill.style.width = (clamp(state.hp / state.maxHp, 0, 1) * 100).toFixed(1) + '%';
+    elHpText.textContent = Math.ceil(state.hp) + ' / ' + state.maxHp + ' · Lv.' + state.level;
+    elXpFill.style.width = (clamp(state.xp / state.xpNeed, 0, 1) * 100).toFixed(1) + '%';
+  }
+
+  var bannerEl = document.getElementById('banner');
+  var bannerTimer = null;
+  function showBanner(title, sub) {
+    bannerEl.innerHTML = title + (sub ? '<small>' + sub + '</small>' : '');
+    bannerEl.classList.add('show');
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(function () { bannerEl.classList.remove('show'); }, 2200);
+  }
+
+  var hintEl = document.getElementById('hint');
+  var hintTimer = null;
+  function showHint(text, sticky) {
+    if (!text) { hintEl.classList.remove('show'); return; }
+    hintEl.textContent = text;
+    hintEl.classList.add('show');
+    if (!sticky) {
+      clearTimeout(hintTimer);
+      hintTimer = setTimeout(function () { hintEl.classList.remove('show'); }, 2000);
+    }
+  }
+
+  // ================================================================
+  // 建造与升级菜单
+  // ================================================================
+  var menuOpen = false;
+  var activePad = null;
+  var activeBuilding = null;
+  var elBuildMenu = document.getElementById('buildMenu');
+  var elBuildTitle = document.getElementById('buildTitle');
+  var elBuildOptions = document.getElementById('buildOptions');
+  var elUpMenu = document.getElementById('upgradeMenu');
+  var elUpTitle = document.getElementById('upTitle');
+  var elUpStats = document.getElementById('upStats');
+  var elUpBtn = document.getElementById('upBtn');
+
+  function closeMenus() {
+    if (activePad) activePad.reopenCd = 2.5;
+    menuOpen = false;
+    state.menuOpen = false;
+    activePad = null;
+    activeBuilding = null;
+    elBuildMenu.classList.add('hidden');
+    elUpMenu.classList.add('hidden');
+    showHint('', false);
+  }
+
+  function renderBuildOptions() {
+    var html = '';
+    for (var i = 0; i < BUILD_ORDER.length; i++) {
+      var key = BUILD_ORDER[i];
+      var def = BUILD_DEFS[key];
+      var locked = state.coins < def.cost;
+      html += '<button class="opt' + (locked ? ' locked' : '') + '" type="button" data-build="' + key + '">' +
+        '<b>' + def.name + '</b><em>' + def.desc + '</em><span>' + def.cost + ' 金币</span></button>';
+    }
+    elBuildOptions.innerHTML = html;
+    elBuildTitle.textContent = '选择建筑 · 金币 ' + Math.floor(state.coins);
+  }
+
+  function openBuildMenu(pad) {
+    if (state.mode !== 'playing' || menuOpen) return;
+    if (pad.built && pad.built.alive && !pad.built.dying) {
+      openUpgradeMenu(pad.built);
+      return;
+    }
+    activePad = pad;
+    activeBuilding = null;
+    menuOpen = true;
+    state.menuOpen = true;
+    renderBuildOptions();
+    elUpMenu.classList.add('hidden');
+    elBuildMenu.classList.remove('hidden');
+    showHint('选择要建造的建筑', true);
+  }
+
+  function renderUpgrade() {
+    var b = activeBuilding;
+    if (!b) return;
+    var def = BUILD_DEFS[b.type];
+    var html = '<div>' + def.name + ' · 等级 <i>' + b.level + '</i> / ' + BUILD_MAX_LEVEL + '</div>';
+    html += '<div>耐久 <i>' + Math.ceil(b.hp) + '</i> / ' + b.maxHp + '</div>';
+    if (def.range > 0) {
+      html += '<div>伤害 <i>' + Math.round(b.dmg) + '</i> · 射程 <i>' + b.range.toFixed(1) +
+        '</i> · 间隔 <i>' + b.rate.toFixed(2) + 's</i></div>';
+    } else if (b.type === 'barracks') {
+      html += '<div>士兵上限 <i>' + (2 + (b.level >= 3 ? 1 : 0)) + '</i> · 士兵伤害 <i>' +
+        Math.round(9 + b.level * 3) + '</i></div>';
+    } else {
+      html += '<div>金币产出 <i>+' + (2 + b.level) + '</i> / 2.2s</div>';
+    }
+    elUpStats.innerHTML = html;
+
+    if (b.level >= BUILD_MAX_LEVEL) {
+      elUpBtn.textContent = '已满级';
+      elUpBtn.classList.add('locked');
+      elUpBtn.disabled = true;
+    } else {
+      var cost = upgradeCostOf(b);
+      var enough = state.coins >= cost;
+      elUpBtn.textContent = '升级 · ' + cost + ' 金币';
+      elUpBtn.classList.toggle('locked', !enough);
+      elUpBtn.disabled = !enough;
+    }
+    elUpTitle.textContent = def.name + ' · Lv.' + b.level;
+  }
+
+  function openUpgradeMenu(b) {
+    if (state.mode !== 'playing' || !b.alive || b.dying) return;
+    activeBuilding = b;
+    activePad = b.pad;
+    menuOpen = true;
+    state.menuOpen = true;
+    elBuildMenu.classList.add('hidden');
+    elUpMenu.classList.remove('hidden');
+    renderUpgrade();
+  }
+
+  elBuildOptions.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-build]');
+    if (!btn || !activePad) return;
+    var key = btn.getAttribute('data-build');
+    var def = BUILD_DEFS[key];
+    if (state.coins < def.cost) {
+      showHint('金币不足：' + def.name + ' 需要 ' + def.cost + ' 金币');
+      return;
+    }
+    state.coins -= def.cost;
+    createBuilding(activePad, key);
+    updateHud();
+    closeMenus();
+  });
+
+  elUpBtn.addEventListener('click', function () {
+    var b = activeBuilding;
+    if (!b || !b.alive || b.dying || b.level >= BUILD_MAX_LEVEL) return;
+    var cost = upgradeCostOf(b);
+    if (state.coins < cost) return;
+    state.coins -= cost;
+    b.level++;
+    applyBuildingStats(b);
+    b.hp = b.maxHp;
+    b.spawnT = 0.55;
+    b.flash = 0.25;
+    burst(dustPS, b.root.position.clone().add(new B.Vector3(0, 0.8, 0)), 20);
+    showFloater('升级 Lv.' + b.level, b.root.position.clone().add(new B.Vector3(0, b.barY + 0.3, 0)), '#8ff2ff', 17);
+    sfx.build();
+    updateHud();
+    renderUpgrade();
+  });
+
+  document.getElementById('buildClose').addEventListener('click', closeMenus);
+  document.getElementById('upClose').addEventListener('click', closeMenus);
+
+  // 点击空地建筑点选建筑，点击已有建筑打开升级面板
+  scene.onPointerDown = function (evt, pickResult) {
+    if (state.mode !== 'playing' || !pickResult || !pickResult.hit || !pickResult.pickedMesh) return;
+    var node = pickResult.pickedMesh;
+    while (node) {
+      if (node.metadata) {
+        if (node.metadata.building) {
+          openUpgradeMenu(node.metadata.building);
+          return;
+        }
+        if (node.metadata.pad) {
+          var padBuilt = node.metadata.pad.built;
+          if (padBuilt && padBuilt.alive && !padBuilt.dying) openUpgradeMenu(padBuilt);
+          else openBuildMenu(node.metadata.pad);
+          return;
+        }
+      }
+      node = node.parent;
+    }
+  };
+
+  // ================================================================
+  // 每帧更新
+  // ================================================================
+  var C_FLASH = new B.Color3(0.9, 0.9, 0.9);
+  var C_BURN = new B.Color3(0.62, 0.2, 0.03);
+  var C_FROST = new B.Color3(0.1, 0.42, 0.62);
+  var C_NONE = new B.Color3(0, 0, 0);
+
+  function updatePlayer(dt, t) {
+    // 输入向量
+    var ix = 0, iy = 0;
+    if (keys['KeyW'] || keys['ArrowUp']) iy += 1;
+    if (keys['KeyS'] || keys['ArrowDown']) iy -= 1;
+    if (keys['KeyA'] || keys['ArrowLeft']) ix -= 1;
+    if (keys['KeyD'] || keys['ArrowRight']) ix += 1;
+    ix += joyVec.x;
+    iy += joyVec.y;
+    var il = Math.hypot(ix, iy);
+    if (il > 1) { ix /= il; iy /= il; }
+
+    // 相机朝向（ArcRotateCamera 的方向）
+    var camDir = camera.getTarget().subtract(camera.position);
+    camDir.y = 0;
+    camDir.normalize();
+    // 左手坐标系的屏幕右向量是 up × forward，反向会导致左右输入颠倒
+    var camRight = B.Vector3.Cross(B.Axis.Y, camDir).normalize();
+
+    var moveX = camRight.x * ix + camDir.x * iy;
+    var moveZ = camRight.z * ix + camDir.z * iy;
+    var ml = Math.hypot(moveX, moveZ);
+    var moving = ml > 0.05;
+
+    if (moving) {
+      P.root.position.x += moveX / ml * P.speed * dt;
+      P.root.position.z += moveZ / ml * P.speed * dt;
+      P.yaw = Math.atan2(moveX, moveZ);
+    }
+
+    // 边界约束
+    var rr = Math.hypot(P.root.position.x, P.root.position.z);
+    var maxR = WORLD_RADIUS - 1.5;
+    if (rr > maxR) {
+      P.root.position.x = P.root.position.x / rr * maxR;
+      P.root.position.z = P.root.position.z / rr * maxR;
+    }
+
+    // 骑乘弓箭的自动锁定与射程均大于近战
+    var target = nearestEnemy(P.root.position, 13.5);
+    lockTarget = target;
+
+    if (target) {
+      var tdx = target.pos.x - P.root.position.x;
+      var tdz = target.pos.z - P.root.position.z;
+      var tYaw = Math.atan2(tdx, tdz);
+      var d2 = tYaw - P.yaw;
+      while (d2 > Math.PI) d2 -= Math.PI * 2;
+      while (d2 < -Math.PI) d2 += Math.PI * 2;
+      P.yaw += d2 * Math.min(1, dt * (P.drawT >= 0 ? 12 : 6));
+    }
+
+    P.attackCd -= dt;
+    if (target && P.attackCd <= 0 && P.drawT < 0) {
+      playerAttack(target);
+    }
+
+    // 拉弓、放箭、收弓动画
+    if (P.drawT >= 0) {
+      P.drawT += dt;
+      var k = P.drawT / 0.38;
+      if (!P.arrowFired && P.drawT > 0.16) {
+        P.arrowFired = true;
+        fireVolley(P.shotTarget);
+      }
+      if (k >= 1) {
+        P.drawT = -1;
+        P.shotTarget = null;
+        P.arm.rotation.z = -0.15;
+        P.arm.rotation.x = -0.25;
+        P.arm.position.z = 0.12;
+        P.bow.scaling.x = 1;
+      } else {
+        var draw = k < 0.42 ? k / 0.42 : 1 - (k - 0.42) / 0.58;
+        P.arm.rotation.z = -0.15 + draw * 0.35;
+        P.arm.rotation.x = -0.25 - draw * 0.55;
+        P.arm.position.z = 0.12 - draw * 0.15;
+        P.bow.scaling.x = 1 - draw * 0.12;
+      }
+    }
+
+    // 马腿对角交替摆动，骑手随奔跑轻微起伏
+    P.bob += dt * (moving ? 14 : 3);
+    for (var legIndex = 0; legIndex < P.horseLegs.length; legIndex++) {
+      var legPhase = legIndex === 0 || legIndex === 3 ? 0 : Math.PI;
+      P.horseLegs[legIndex].rotation.x = Math.sin(P.bob + legPhase) * (moving ? 0.58 : 0.035);
+    }
+    var bobY = moving ? Math.abs(Math.sin(P.bob * 0.5)) * 0.07 : Math.sin(P.bob) * 0.015;
+    P.root.position.y = bobY;
+    P.rider.position.y = 1.12 + Math.sin(P.bob * 2) * (moving ? 0.025 : 0.012);
+    P.root.rotation.y = P.yaw;
+
+    // 相机跟随
+    camera.setTarget(P.root.position.clone());
+
+    // 生命回复
+    if (state.regenDelay > 0) state.regenDelay -= dt;
+    else if (state.hp < state.maxHp) {
+      state.hp = Math.min(state.maxHp, state.hp + dt * 3);
+      updateHud();
+    }
+  }
+
+  function updateEnemies(dt, t) {
+    for (var i = enemies.length - 1; i >= 0; i--) {
+      var e = enemies[i];
+
+      if (e.dying) {
+        e.dieT += dt;
+        var k = e.dieT / 0.5;
+        e.root.scaling.setAll(Math.max(0.01, 1 - k));
+        e.root.rotation.y += k * 6;
+        e.bar.bg.isVisible = false;
+        if (k >= 1) {
+          e.root.dispose();
+          e.bodyMat.dispose();
+          e.headMat.dispose();
+          e.bar.bg.dispose();
+          enemies.splice(i, 1);
+        }
+        continue;
+      }
+
+      // 减速与灼烧状态
+      if (e.slowT > 0) e.slowT -= dt;
+      if (e.burnT > 0) {
+        e.burnT -= dt;
+        e.burnAcc += dt;
+        if (e.burnAcc >= 0.5) {
+          e.burnAcc -= 0.5;
+          damageEnemy(e, e.burnDps * 0.5, 0, 0, true);
+          if (e.dying) continue;
+        }
+      }
+
+      var tp = squadTargetPos(e.squad);
+      var distToTarget = Math.hypot(tp.x - e.pos.x, tp.z - e.pos.z);
+
+      var isPlayer = (tp === P.root.position);
+      var target = isPlayer ? P.root : (e.squad && e.squad.targetBuilding && e.squad.targetBuilding.alive ? e.squad.targetBuilding.root : P.root);
+      var dist = isPlayer ? Math.hypot(P.root.position.x - e.pos.x, P.root.position.z - e.pos.z) : distToTarget;
+
+      // 分离力
+      var sepX = 0, sepZ = 0;
+      for (var j = 0; j < enemies.length; j++) {
+        if (j === i) continue;
+        var o = enemies[j];
+        if (o.dying) continue;
+        var dx = e.pos.x - o.pos.x;
+        var dz = e.pos.z - o.pos.z;
+        var d = Math.hypot(dx, dz);
+        if (d < 1.2 && d > 0.001) {
+          sepX += dx / d / d;
+          sepZ += dz / d / d;
+        }
+      }
+
+      var seekX = 0, seekZ = 0;
+      if (dist > 0.001) {
+        seekX = (target.position.x - e.pos.x) / dist;
+        seekZ = (target.position.z - e.pos.z) / dist;
+      }
+
+      if (dist < (isPlayer ? 1.6 : 2.0)) {
+        // 攻击目标
+        e.state = 'attack';
+        e.atkCd -= dt;
+        e.lunge = Math.max(0, e.lunge - dt * 3);
+        if (e.atkCd <= 0) {
+          e.atkCd = 1.1;
+          e.lunge = 0.4;
+          if (isPlayer) {
+            state.hp -= 8;
+            state.regenDelay = 3;
+            state.hurt = 0.4;
+            state.shake = Math.min(0.6, state.shake + 0.25);
+            sfx.hurt();
+            showFloater('-8', P.root.position.clone().add(new B.Vector3(0, 2.6, 0)), '#ff6a5a', 17);
+            updateHud();
+            if (state.hp <= 0) gameOver();
+          } else {
+            var b = e.squad.targetBuilding;
+            if (b && b.alive && !b.dying) {
+              b.hp -= 10;
+              b.flash = 0.15;
+              showFloater('-10', b.root.position.clone().add(new B.Vector3(0, b.barY, 0)), '#ff6a5a', 14);
+              if (b.hp <= 0) destroyBuilding(b);
+            }
+          }
+        }
+      } else {
+        e.state = 'chase';
+        var slowF = e.slowT > 0 ? 0.45 : 1;
+        var chaseSpeed = e.speed * slowF;
+        var desiredX = seekX * chaseSpeed * 1.1 + sepX * 3.4;
+        var desiredZ = seekZ * chaseSpeed * 1.1 + sepZ * 3.4;
+        var dl = Math.hypot(desiredX, desiredZ);
+        if (dl > chaseSpeed * 1.5) {
+          desiredX = desiredX / dl * chaseSpeed * 1.5;
+          desiredZ = desiredZ / dl * chaseSpeed * 1.5;
+        }
+        e.vel.x += (desiredX - e.vel.x) * Math.min(1, dt * 4);
+        e.vel.z += (desiredZ - e.vel.z) * Math.min(1, dt * 4);
+      }
+
+      e.pos.x += e.vel.x * dt;
+      e.pos.z += e.vel.z * dt;
+
+      // 边界
+      var er = Math.hypot(e.pos.x, e.pos.z);
+      if (er > WORLD_RADIUS) {
+        e.pos.x = e.pos.x / er * WORLD_RADIUS;
+        e.pos.z = e.pos.z / er * WORLD_RADIUS;
+      }
+
+      // 朝向
+      if (Math.hypot(e.vel.x, e.vel.z) > 0.3) {
+        e.yaw = Math.atan2(e.vel.x, e.vel.z);
+      }
+      var lungeOff = e.lunge * 0.5;
+      e.root.position.set(e.pos.x + Math.sin(e.yaw) * lungeOff, Math.abs(Math.sin(t * 6 + e.phase)) * 0.06, e.pos.z + Math.cos(e.yaw) * lungeOff);
+      e.root.rotation.y = e.yaw;
+
+      // 血条
+      placeBar(e.bar, e.pos.x, 2.1, e.pos.z, e.hp / e.maxHp);
+
+      if (e.flash > 0) {
+        e.flash -= dt;
+        e.bodyMat.emissiveColor = C_FLASH;
+        e.headMat.emissiveColor = C_FLASH;
+      } else if (e.burnT > 0) {
+        e.bodyMat.emissiveColor = C_BURN;
+        e.headMat.emissiveColor = C_BURN;
+      } else if (e.slowT > 0) {
+        e.bodyMat.emissiveColor = C_FROST;
+        e.headMat.emissiveColor = C_FROST;
+      } else {
+        e.bodyMat.emissiveColor = C_NONE;
+        e.headMat.emissiveColor = C_NONE;
+      }
+    }
+
+    // 波次结束
+    if (state.waveActive && enemies.length === 0) {
+      state.waveActive = false;
+      state.nextWaveIn = 6;
+      state.coins += 8 + state.wave * 2;
+      showBanner('守住了第 ' + state.wave + ' 波', '奖励 ' + (8 + state.wave * 2) + ' 金币');
+      updateHud();
+    }
+  }
+
+  function updateBuildings(dt, t) {
+    for (var i = buildings.length - 1; i >= 0; i--) {
+      var b = buildings[i];
+
+      if (b.dying) {
+        b.dieT += dt;
+        var k = b.dieT / 0.7;
+        b.root.scaling.setAll(Math.max(0.01, 1 - k));
+        b.root.rotation.y += k * 2;
+        b.bar.bg.isVisible = false;
+        if (k >= 1) {
+          b.root.dispose();
+          b.bar.bg.dispose();
+          b.pad.built = null;
+          b.removed = true;
+          buildings.splice(i, 1);
+        }
+        continue;
+      }
+
+      // 建造缩放动画
+      if (b.spawnT < 1) {
+        b.spawnT += dt * 2.2;
+        var sk = Math.min(1, b.spawnT);
+        b.root.scaling.setAll(0.01 + sk * 0.99);
+      }
+
+      b.coinT += dt;
+      var coinPeriod = b.type === 'granary' ? 2.2 : 1.6;
+      if (b.coinT >= coinPeriod) {
+        b.coinT -= coinPeriod;
+        state.coins += b.type === 'granary' ? 2 + b.level : 1;
+        updateHud();
+      }
+
+      // 防御塔索敌开火
+      if (b.range > 0 && b.rate > 0) {
+        b.cd -= dt;
+        if (b.cd <= 0) {
+          var foe = nearestEnemy(b.root.position, b.range);
+          if (foe) {
+            b.cd = b.rate;
+            buildingAttack(b, foe);
+          } else {
+            b.cd = 0.18;
+          }
+        }
+      }
+
+      // 兵营持续训练士兵
+      if (b.type === 'barracks') {
+        b.soldierT -= dt;
+        if (b.soldierT <= 0) {
+          b.soldierT = 2.4;
+          var cap = 2 + (b.level >= 3 ? 1 : 0);
+          if (b.soldiers.length < cap && soldiers.length < 8) spawnSoldier(b);
+        }
+      }
+
+      if (b.flash > 0) {
+        b.flash -= dt;
+        for (var mi = 0; mi < b.mats.length; mi++) {
+          b.mats[mi].emissiveColor = C_FLASH;
+        }
+      } else {
+        for (var mi2 = 0; mi2 < b.mats.length; mi2++) {
+          b.mats[mi2].emissiveColor = C_NONE;
+        }
+      }
+
+      if (b.root.orb) {
+        b.root.orb.rotation.y += dt * 1.6;
+        b.root.orb.position.y = (b.type === 'fire' ? 1.95 : 3.5) + Math.sin(t * 2.4 + b.pad.index) * 0.08;
+      }
+      if (b.root.flame) {
+        b.root.flame.scaling.y = 0.85 + Math.sin(t * 9 + b.pad.index) * 0.16;
+      }
+      if (b.root.flag) {
+        b.root.flag.rotation.y = Math.sin(t * 3 + b.pad.index) * 0.3;
+      }
+
+      // 血条/状态
+      placeBar(b.bar, b.pad.x, b.barY, b.pad.z, b.hp / b.maxHp);
+
+      // 敌人打建筑
+      if (b.hp <= 0) {
+        destroyBuilding(b);
+        burst(dustPS, b.root.position.clone().add(new B.Vector3(0, 0.5, 0)), 30);
+        showFloater('建筑被摧毁', b.root.position.clone().add(new B.Vector3(0, 2.8, 0)), '#ff8a5a', 15);
+        sfx.crash();
+      }
+    }
+  }
+
+  function updatePads(dt, t) {
+    for (var i = 0; i < pads.length; i++) {
+      var pad = pads[i];
+      pad.reopenCd = Math.max(0, pad.reopenCd - dt);
+
+      if (pad.built && pad.built.alive && !pad.built.dying) {
+        pad.ring.isVisible = false;
+        pad.inner.isVisible = false;
+        pad.marker.isVisible = false;
+        pad.glow.scaling.y = 0.001;
+        pad.stayT = 0;
+        continue;
+      }
+      pad.ring.isVisible = true;
+      pad.inner.isVisible = true;
+      pad.marker.isVisible = true;
+
+      var pulse = 1 + Math.sin(t * 2.4 + i) * 0.05;
+      pad.ring.scaling.setAll(pulse);
+      pad.inner.scaling.setAll(2 - pulse);
+      pad.marker.rotation.y += dt * 1.6;
+      pad.marker.position.y = 2.05 + Math.sin(t * 2 + i) * 0.12;
+
+      var dx = P.root.position.x - pad.x;
+      var dz = P.root.position.z - pad.z;
+      var onPad = Math.hypot(dx, dz) < 1.4;
+
+      pad.glow.scaling.y = onPad ? 0.55 + Math.sin(t * 6) * 0.1 : 0.001;
+      pad.glow.position.y = pad.glow.scaling.y * 0.8;
+
+      if (onPad && state.mode === 'playing' && !menuOpen) {
+        pad.stayT += dt;
+        if (pad.stayT > 0.35 && pad.reopenCd <= 0) {
+          pad.stayT = 0;
+          openBuildMenu(pad);
+          return;
+        }
+      } else {
+        pad.stayT = 0;
+      }
+    }
+  }
+
+  // 波次计时
+  function updateWaveTimer(dt) {
+    if (state.waveActive) return;
+    state.nextWaveIn -= dt;
+    if (state.nextWaveIn <= 0) {
+      spawnWave();
+    } else if (state.nextWaveIn < 4) {
+      showHint('下一波来袭：' + Math.ceil(state.nextWaveIn) + 's', false);
+    }
+  }
+
+  // ================================================================
+  // 游戏开始/结束
+  // ================================================================
+  var overlayEl = document.getElementById('overlay');
+  var startBtn = document.getElementById('startBtn');
+
+  function startGame() {
+    state.mode = 'playing';
+    overlayEl.classList.add('hidden');
+    state.nextWaveIn = 2.0;
+    showBanner('准备守城', '踩上建造点选择建筑 · 击杀升级弓箭');
+  }
+
+  function gameOver() {
+    state.mode = 'over';
+    state.hp = 0;
+    updateHud();
+    document.getElementById('panel').innerHTML =
+      '<div class="eyebrow">GAME OVER</div>' +
+      '<h1>王国陷落</h1>' +
+      '<div class="final-stats">' +
+      '<div><span>击杀</span><b>' + state.kills + '</b></div>' +
+      '<div><span>波次</span><b>' + state.wave + '</b></div>' +
+      '<div><span>等级</span><b>' + state.level + '</b></div>' +
+      '</div>' +
+      '<button id="restartBtn">重新开始</button>';
+    overlayEl.classList.remove('hidden');
+    document.getElementById('restartBtn').addEventListener('click', function () { location.reload(); });
+  }
+
+  startBtn.addEventListener('click', startGame);
+
+  // ================================================================
+  // 主循环
+  // ================================================================
+  var lastT = 0;
+  engine.runRenderLoop(function () {
+    var now = performance.now();
+    var dt = Math.min(0.05, (now - lastT) / 1000);
+    lastT = now;
+    state.time += dt;
+    var t = state.time;
+
+    if (state.mode === 'playing' && !state.menuOpen) {
+      updatePlayer(dt, t);
+      updateArrows(dt);
+      updateTowerShots(dt);
+      updateSoldiers(dt);
+      updateEnemies(dt, t);
+      updateBuildings(dt, t);
+      updatePads(dt, t);
+      updateWaveTimer(dt);
+    }
+
+    updateTransients(dt);
+
+    // 受击/震屏
+    if (state.hurt > 0) {
+      state.hurt -= dt;
+      document.getElementById('hurt').style.opacity = clamp(state.hurt / 0.4, 0, 1);
+    } else {
+      document.getElementById('hurt').style.opacity = 0;
+    }
+    if (state.shake > 0) {
+      state.shake -= dt;
+      var shakeAmt = state.shake * 0.15;
+      scene.activeCamera.position.x += rand(-shakeAmt, shakeAmt);
+      scene.activeCamera.position.y += rand(-shakeAmt, shakeAmt);
+      scene.activeCamera.position.z += rand(-shakeAmt, shakeAmt);
+    }
+
+    // 自动开局（测试用）：?auto=1
+    if (state.mode === 'menu' && new URLSearchParams(location.search).get('auto') === '1') {
+      startGame();
+    }
+
+    // 调试句柄
+    window.__benben = { state: state, enemies: enemies, buildings: buildings, players: P, scene: scene };
+
+    scene.render();
+  });
+
+  window.addEventListener('resize', function () {
+    engine.resize();
+  });
+})();
+</script>
+</body>
+</html>
+
