@@ -22,7 +22,7 @@ $C = "$ESC[0;36m"
 $W = "$ESC[0;37m"
 
 $script:DebugMode = $false
-$script:Exec = "pandoc"
+$script:Exec = "weavon"
 
 function Write-LogError
 {

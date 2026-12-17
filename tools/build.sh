@@ -25,6 +25,7 @@ readonly cyan="\e[0;36m"
 readonly white="\e[0;37m"
 
 DEBUG="false"
+EXEC="weavon"
 
 function error()
 {
@@ -67,7 +68,6 @@ readonly PROJ_DIR=`dirname $CUR_DIR`
 readonly OSTYPE=$(uname -s)
 readonly MATHJAX_PATH="$CUR_DIR/mathjax/tex-mml-chtml.min.js"
 readonly MATHJAX_FONT_DIR="$CUR_DIR/mathjax/output"
-EXEC="pandoc"
 
 function check_required()
 {
@@ -242,25 +242,29 @@ function build_one_file()
         esac
     fi
 
-    # Replace all the *.md or *.org to *.html
-    # Compatible with macOS/Linux
-    local _URLS=$(sed -nE 's/.*href="([^"]+\.(md|org))".*/\1/p' "$_OUTPUT_FILE" | grep -Ev '^https?://')
-    if [ -n "$_URLS" ]; then
-        echo "$_URLS" | while read -r _LINE; do
-            local _U="$_LINE"
-            # Use relative path in the link URL
-            local _P="${_U%.*}.html"
-            if [[ $(basename $_U) == 'README'* ]]; then
-                _P="$(dirname $_U)/index.html"
-            fi
-            if [[ "$OSTYPE" == "Darwin" ]]; then
-                sed -i '' "s@href=\"$_U\"@href=\"$_P\"@g" "${_OUTPUT_FILE}"
-            elif [[ "$OSTYPE" == "Linux" ]]; then
-                sed -i "s@href=\"$_U\"@href=\"$_P\"@g" "${_OUTPUT_FILE}"
-            else
-                error "Unsupport OS: ${red}$OSTYPE${normal}"
-            fi
-        done
+    if [ -f "$_OUTPUT_FILE" ]; then
+        # Replace all the *.md or *.org to *.html
+        # Compatible with macOS/Linux
+        local _URLS=$(sed -nE 's/.*href="([^"]+\.(md|markdown|org))".*/\1/p' "$_OUTPUT_FILE" | grep -Ev '^https?://')
+        if [ -n "$_URLS" ]; then
+            echo "$_URLS" | while read -r _LINE; do
+                local _U="$_LINE"
+                # Use relative path in the link URL
+                local _P="${_U%.*}.html"
+                if [[ $(basename $_U) == 'README'* ]]; then
+                    _P="$(dirname $_U)/index.html"
+                fi
+                if [[ "$OSTYPE" == "Darwin" ]]; then
+                    sed -i '' "s@href=\"$_U\"@href=\"$_P\"@g" "${_OUTPUT_FILE}"
+                elif [[ "$OSTYPE" == "Linux" ]]; then
+                    sed -i "s@href=\"$_U\"@href=\"$_P\"@g" "${_OUTPUT_FILE}"
+                else
+                    error "Unsupport OS: ${red}$OSTYPE${normal}"
+                fi
+            done
+        fi
+    else
+        warning "${yellow}${_OUTPUT_FILE}${normal} is missing!"
     fi
 
     popd 1>/dev/null 2>&1
